@@ -813,7 +813,7 @@ class _CareCompletionDialogState extends State<_CareCompletionDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
-              'Catat hasil aktual bila tersedia untuk dibandingkan dengan rencana.',
+              'Masukkan hasil pekerjaan yang sudah dilakukan.',
               style: TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 12),
@@ -827,6 +827,7 @@ class _CareCompletionDialogState extends State<_CareCompletionDialog> {
               ),
               decoration: const InputDecoration(
                 labelText: 'Jumlah aktual (opsional)',
+                prefixIcon: Icon(Icons.scale_outlined),
               ),
               validator: (value) =>
                   _validateOptionalNumber(value, allowZero: false),
@@ -841,6 +842,7 @@ class _CareCompletionDialogState extends State<_CareCompletionDialog> {
               ),
               decoration: const InputDecoration(
                 labelText: 'Biaya aktual (opsional)',
+                prefixIcon: Icon(Icons.payments_outlined),
                 prefixText: 'Rp ',
               ),
               validator: (value) =>
@@ -852,6 +854,7 @@ class _CareCompletionDialogState extends State<_CareCompletionDialog> {
               maxLines: 3,
               decoration: const InputDecoration(
                 labelText: 'Catatan hasil kerja (opsional)',
+                prefixIcon: Icon(Icons.notes_rounded),
               ),
             ),
           ],
@@ -1195,7 +1198,10 @@ class _CareFormSheetState extends State<_CareFormSheet> {
     return [
       DropdownButtonFormField<int>(
         initialValue: _selectedSemester,
-        decoration: const InputDecoration(labelText: 'Jadwal pemupukan'),
+        decoration: const InputDecoration(
+          labelText: 'Jadwal pemupukan',
+          prefixIcon: Icon(Icons.event_repeat_rounded),
+        ),
         items: const [
           DropdownMenuItem(value: 1, child: Text('Semester 1')),
           DropdownMenuItem(value: 2, child: Text('Semester 2')),
@@ -1232,6 +1238,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
           decoration: InputDecoration(
             labelText: 'Kebutuhan otomatis · $_selectedSemester semester',
             suffixText: 'kg',
+            prefixIcon: const Icon(Icons.calculate_outlined),
             helperText:
                 'Dihitung untuk ${formatThousands(guide.includedPalmCount)} pokok sesuai kelompok umur.',
           ),
@@ -1274,6 +1281,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(
               labelText: 'Jumlah digunakan (opsional)',
+              prefixIcon: Icon(Icons.scale_outlined),
             ),
             validator: _validateOptionalNumber,
           ),
@@ -1286,6 +1294,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
             decoration: const InputDecoration(
               labelText: 'Satuan',
               hintText: 'kg / liter',
+              prefixIcon: Icon(Icons.straighten_rounded),
             ),
             validator: (value) => _validateLength(value, 32, 'Satuan'),
           ),
@@ -1314,6 +1323,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
       decoration: const InputDecoration(
         labelText: 'Dosis per pokok',
         suffixText: 'kg/pokok',
+        prefixIcon: Icon(Icons.grass_outlined),
         helperText:
             'Isi dosis untuk satu pokok; total kebun dihitung otomatis.',
       ),
@@ -1327,6 +1337,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
       decoration: InputDecoration(
         labelText: 'Total kebutuhan kebun',
         suffixText: 'kg',
+        prefixIcon: const Icon(Icons.inventory_2_outlined),
         helperText:
             '${formatThousands(_manualPalmCount)} pokok normal + sisipan × dosis per pokok',
       ),
@@ -1414,15 +1425,58 @@ class _CareFormSheetState extends State<_CareFormSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Catat pelaksanaan',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: SawitQColors.paleGreen,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(
+                    children: [
+                      const CircleAvatar(
+                        backgroundColor: SawitQColors.forest,
+                        child: Icon(
+                          Icons.task_alt_rounded,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.initial == null
+                                  ? 'Catat pelaksanaan'
+                                  : 'Edit pelaksanaan',
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: SawitQColors.text,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              widget.farm.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: SawitQColors.mutedText,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 DropdownButtonFormField<FarmCareType>(
                   initialValue: _type,
                   decoration: const InputDecoration(
                     labelText: 'Jenis perawatan',
+                    prefixIcon: Icon(Icons.category_outlined),
                   ),
                   items: FarmCareType.values
                       .map(
@@ -1459,7 +1513,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
                     decoration: const InputDecoration(
                       labelText: 'Nama perawatan',
                       hintText: 'Contoh: Pengendalian hama tikus',
-                      prefixIcon: Icon(Icons.edit_note_outlined),
+                      prefixIcon: Icon(Icons.edit_note_rounded),
                     ),
                     validator: _validateCustomActivity,
                   ),
@@ -1488,6 +1542,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
                   ),
                   decoration: const InputDecoration(
                     labelText: 'Biaya',
+                    prefixIcon: Icon(Icons.payments_outlined),
                     prefixText: 'Rp ',
                   ),
                   validator: _validateCost,
@@ -1500,6 +1555,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
                   maxLength: 1000,
                   decoration: const InputDecoration(
                     labelText: 'Catatan (opsional)',
+                    prefixIcon: Icon(Icons.notes_rounded),
                     alignLabelWithHint: true,
                   ),
                   validator: (value) => _validateLength(value, 1000, 'Catatan'),
