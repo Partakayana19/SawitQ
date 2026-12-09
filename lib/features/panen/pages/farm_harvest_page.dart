@@ -8,6 +8,18 @@ import '../../../theme/sawitq_theme.dart';
 import '../data/farm_harvest_repository.dart';
 import '../models/farm_harvest_record.dart';
 
+String _formatPeriod(DateTime start, DateTime end) {
+  String formatDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}/'
+      '${date.month.toString().padLeft(2, '0')}/${date.year}';
+  if (start.year == end.year &&
+      start.month == end.month &&
+      start.day == end.day) {
+    return formatDate(start);
+  }
+  return '${formatDate(start)} – ${formatDate(end)}';
+}
+
 class FarmHarvestPage extends StatefulWidget {
   const FarmHarvestPage({required this.farm, super.key});
 
@@ -63,7 +75,8 @@ class _FarmHarvestPageState extends State<FarmHarvestPage> {
     try {
       await _repository.create(
         farmId: widget.farm.id,
-        date: draft.date,
+        periodStartDate: draft.periodStartDate,
+        periodEndDate: draft.periodEndDate,
         method: draft.method,
         tphName: draft.tphName,
         weightKg: draft.weightKg,
@@ -91,7 +104,8 @@ class _FarmHarvestPageState extends State<FarmHarvestPage> {
     try {
       await _repository.update(
         recordId: record.id,
-        date: draft.date,
+        periodStartDate: draft.periodStartDate,
+        periodEndDate: draft.periodEndDate,
         method: draft.method,
         tphName: draft.tphName,
         weightKg: draft.weightKg,
@@ -258,7 +272,8 @@ class _HarvestRecordCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final date = record.date;
+    final periodStartDate = record.periodStartDate;
+    final periodEndDate = record.periodEndDate;
     final detail = <String>[
       if (record.tphName?.isNotEmpty ?? false) 'TPH ${record.tphName}',
       if (record.weightKg != null)
@@ -311,7 +326,7 @@ class _HarvestRecordCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}',
+                  _formatPeriod(periodStartDate, periodEndDate),
                   style: const TextStyle(
                     color: SawitQColors.mutedText,
                     fontSize: 11,
@@ -373,7 +388,8 @@ class _HarvestError extends StatelessWidget {
 
 class _HarvestDraft {
   const _HarvestDraft({
-    required this.date,
+    required this.periodStartDate,
+    required this.periodEndDate,
     required this.method,
     required this.tphName,
     required this.weightKg,
@@ -382,7 +398,8 @@ class _HarvestDraft {
     required this.notes,
   });
 
-  final DateTime date;
+  final DateTime periodStartDate;
+  final DateTime periodEndDate;
   final FarmHarvestMethod method;
   final String? tphName;
   final double? weightKg;
@@ -408,7 +425,8 @@ class _HarvestFormSheetState extends State<_HarvestFormSheet> {
   late final TextEditingController _shareController;
   late final TextEditingController _notesController;
   late FarmHarvestMethod _method;
-  late DateTime _date;
+  late DateTime _periodStartDate;
+  late DateTime _periodEndDate;
 
   @override
   void initState() {
@@ -432,7 +450,8 @@ class _HarvestFormSheetState extends State<_HarvestFormSheet> {
     );
     _notesController = TextEditingController(text: initial?.notes ?? '');
     _method = initial?.method ?? FarmHarvestMethod.timbangTph;
-    _date = initial?.date ?? DateTime.now();
+    _periodStartDate = initial?.periodStartDate ?? DateTime.now();
+    _periodEndDate = initial?.periodEndDate ?? DateTime.now();
   }
 
   @override
@@ -484,14 +503,22 @@ class _HarvestFormSheetState extends State<_HarvestFormSheet> {
     return null;
   }
 
-  Future<void> _pickDate() async {
-    final selected = await showDatePicker(
+  Future<void> _pickPeriod() async {
+    final selected = await showDateRangePicker(
       context: context,
-      initialDate: _date,
+      initialDateRange: DateTimeRange(
+        start: _periodStartDate,
+        end: _periodEndDate,
+      ),
       firstDate: DateTime(2000),
       lastDate: DateTime.now().add(const Duration(days: 365)),
     );
-    if (selected != null) setState(() => _date = selected);
+    if (selected != null) {
+      setState(() {
+        _periodStartDate = selected.start;
+        _periodEndDate = selected.end;
+      });
+    }
   }
 
   void _save() {
@@ -499,7 +526,8 @@ class _HarvestFormSheetState extends State<_HarvestFormSheet> {
     Navigator.pop(
       context,
       _HarvestDraft(
-        date: _date,
+        periodStartDate: _periodStartDate,
+        periodEndDate: _periodEndDate,
         method: _method,
         tphName: _method == FarmHarvestMethod.timbangTph
             ? _tphController.text.trim()
@@ -545,14 +573,19 @@ class _HarvestFormSheetState extends State<_HarvestFormSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Catat panen TBS',
+                Text(
+                  widget.initial == null
+                      ? 'Catat periode panen'
+                      : 'Edit periode panen',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 14),
                 DropdownButtonFormField<FarmHarvestMethod>(
                   initialValue: _method,
-                  decoration: const InputDecoration(labelText: 'Metode panen'),
+                  decoration: const InputDecoration(
+                    labelText: 'Metode panen',
+                    prefixIcon: Icon(Icons.agriculture_outlined),
+                  ),
                   items: FarmHarvestMethod.values
                       .map(
                         (method) => DropdownMenuItem(
@@ -567,10 +600,10 @@ class _HarvestFormSheetState extends State<_HarvestFormSheet> {
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
-                  onPressed: _pickDate,
-                  icon: const Icon(Icons.calendar_today_outlined),
+                  onPressed: _pickPeriod,
+                  icon: const Icon(Icons.date_range_rounded),
                   label: Text(
-                    'Tanggal: ${_date.day.toString().padLeft(2, '0')}/${_date.month.toString().padLeft(2, '0')}/${_date.year}',
+                    'Periode: ${_formatPeriod(_periodStartDate, _periodEndDate)}',
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -650,7 +683,7 @@ class _HarvestFormSheetState extends State<_HarvestFormSheet> {
                     icon: const Icon(Icons.save_outlined),
                     label: Text(
                       widget.initial == null
-                          ? 'Simpan panen'
+                          ? 'Simpan periode panen'
                           : 'Simpan perubahan',
                     ),
                   ),

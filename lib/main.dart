@@ -13,6 +13,7 @@ import 'features/farms/models/palm_farm.dart';
 import 'features/farms/pages/farm_management_page.dart';
 import 'features/panen/data/farm_harvest_repository.dart';
 import 'features/panen/models/farm_harvest_record.dart';
+import 'features/panen/pages/farm_harvest_page.dart';
 import 'features/perawatan/data/farm_care_repository.dart';
 import 'features/perawatan/models/farm_care_activity.dart';
 import 'features/kelompok/pages/kelompok_dashboard_page.dart';
@@ -22,6 +23,7 @@ import 'features/marketplace/pages/marketplace_buyer_dashboard_page.dart';
 import 'features/pekerja/pages/pekerja_dashboard_page.dart';
 import 'features/pricing/pages/owner_price_dashboard_page.dart';
 import 'features/pricing/pages/tbs_price_page.dart';
+import 'features/shared/utils/number_format.dart';
 import 'theme/sawitq_theme.dart';
 
 const _supabaseUrl = String.fromEnvironment(
@@ -319,7 +321,7 @@ class _SawitQHomeState extends State<SawitQHome> {
   }
 
   int get _monthlyHarvestCount => _dashboardHarvestRecords
-      .where((record) => _isInCurrentMonth(record.date))
+      .where((record) => _isInCurrentMonth(record.periodEndDate))
       .length;
 
   double get _managedAreaHectares => _dashboardFarms.fold<double>(
@@ -334,6 +336,220 @@ class _SawitQHomeState extends State<SawitQHome> {
   bool _isInCurrentMonth(DateTime date) {
     final now = DateTime.now();
     return date.year == now.year && date.month == now.month;
+  }
+
+  List<_DashboardPeriod> get _dashboardPeriods {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final monthStart = DateTime(now.year, now.month);
+    final previousMonthStart = DateTime(now.year, now.month - 1);
+    final quarterStart = DateTime(now.year, now.month - 2);
+    final yearStart = DateTime(now.year);
+    return [
+      _DashboardPeriod(label: 'Bulan ini', start: monthStart, end: today),
+      _DashboardPeriod(
+        label: 'Bulan lalu',
+        start: previousMonthStart,
+        end: monthStart.subtract(const Duration(days: 1)),
+      ),
+      _DashboardPeriod(
+        label: '3 bulan terakhir',
+        start: quarterStart,
+        end: today,
+      ),
+      _DashboardPeriod(label: 'Tahun ini', start: yearStart, end: today),
+      const _DashboardPeriod(label: 'Semua periode'),
+    ];
+  }
+
+  List<FarmHarvestRecord> _recordsForPeriod(_DashboardPeriod period) =>
+      _dashboardHarvestRecords.where(period.includes).toList()..sort(
+        (left, right) => right.periodEndDate.compareTo(left.periodEndDate),
+      );
+
+  Future<void> _showProductionPeriodPicker() async {
+    final selected = await showModalBottomSheet<_DashboardPeriod>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => _DashboardPopupSheet(
+        title: 'Produksi per periode',
+        subtitle: 'Pilih periode untuk melihat catatan panen.',
+        icon: Icons.trending_up_rounded,
+        child: Column(
+          children: [
+            for (final period in _dashboardPeriods)
+              Builder(
+                builder: (context) {
+                  final records = _recordsForPeriod(period);
+                  final totalKg = records.fold<double>(
+                    0,
+                    (total, record) => total + (record.weightKg ?? 0),
+                  );
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                    leading: const CircleAvatar(
+                      backgroundColor: SawitQColors.paleGreen,
+                      child: Icon(
+                        Icons.calendar_month_rounded,
+                        color: SawitQColors.forest,
+                      ),
+                    ),
+                    title: Text(
+                      period.label,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      '${records.length} catatan · ${formatThousands(totalKg / 1000, decimals: 2)} ton',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.pop(sheetContext, period),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected != null && mounted) {
+      await _showProductionPeriodDetails(selected);
+    }
+  }
+
+  Future<void> _showProductionPeriodDetails(_DashboardPeriod period) async {
+    final records = _recordsForPeriod(period);
+    final totalKg = records.fold<double>(
+      0,
+      (total, record) => total + (record.weightKg ?? 0),
+    );
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => _DashboardPopupSheet(
+        title: period.label,
+        subtitle:
+            'Total ${formatThousands(totalKg, decimals: 1)} kg · ${records.length} catatan panen',
+        icon: Icons.agriculture_outlined,
+        child: records.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: Center(
+                  child: Text('Belum ada catatan panen di periode ini.'),
+                ),
+              )
+            : Column(
+                children: [
+                  for (final record in records)
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                      leading: const CircleAvatar(
+                        backgroundColor: SawitQColors.orangeSoft,
+                        child: Icon(
+                          Icons.scale_outlined,
+                          color: SawitQColors.orangeDark,
+                        ),
+                      ),
+                      title: Text(
+                        _dashboardFarms
+                                .where((farm) => farm.id == record.farmId)
+                                .firstOrNull
+                                ?.name ??
+                            record.method.label,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        '${record.method.label} · ${_formatHarvestPeriod(record.periodStartDate, record.periodEndDate)}${record.tphName == null ? '' : ' · TPH ${record.tphName}'}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Text(
+                        record.weightKg == null
+                            ? '${formatThousands(record.bunchCount ?? 0)} tandan'
+                            : '${formatThousands(record.weightKg!, decimals: 1)} kg',
+                        style: const TextStyle(
+                          color: SawitQColors.forest,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      onTap: () {
+                        final farm = _dashboardFarms
+                            .where((item) => item.id == record.farmId)
+                            .firstOrNull;
+                        Navigator.pop(sheetContext);
+                        if (farm != null) {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => FarmHarvestPage(farm: farm),
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Future<void> _showFarmAreaDetails() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => _DashboardPopupSheet(
+        title: 'Luas terkelola',
+        subtitle:
+            '${_dashboardFarms.length} kebun · ${_managedAreaHectares.toStringAsFixed(1)} ha total',
+        icon: Icons.park_outlined,
+        child: _dashboardFarms.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: Text('Belum ada kebun terdaftar.')),
+              )
+            : Column(
+                children: [
+                  for (final farm in _dashboardFarms)
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                      leading: const CircleAvatar(
+                        backgroundColor: SawitQColors.paleGreen,
+                        child: Icon(
+                          Icons.landscape_outlined,
+                          color: SawitQColors.forest,
+                        ),
+                      ),
+                      title: Text(
+                        farm.name,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text('${farm.totalPalms} pokok terdata'),
+                      trailing: Text(
+                        '${farm.areaHectares.toStringAsFixed(1)} ha',
+                        style: const TextStyle(
+                          color: SawitQColors.forest,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        setState(() => _selectedTab = 1);
+                      },
+                    ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  String _formatHarvestPeriod(DateTime start, DateTime end) {
+    String format(DateTime date) =>
+        '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/${date.year}';
+    return start.year == end.year &&
+            start.month == end.month &&
+            start.day == end.day
+        ? format(start)
+        : '${format(start)}–${format(end)}';
   }
 
   void _openMarketplace() {
@@ -506,6 +722,7 @@ class _SawitQHomeState extends State<SawitQHome> {
                 productionNote,
                 Icons.trending_up,
                 const Color(0xFFE6F3E9),
+                onTap: _showProductionPeriodPicker,
               ),
             ),
             const SizedBox(width: 12),
@@ -516,6 +733,7 @@ class _SawitQHomeState extends State<SawitQHome> {
                 areaNote,
                 Icons.park_outlined,
                 SawitQColors.orangeSoft,
+                onTap: _showFarmAreaDetails,
               ),
             ),
           ],
@@ -1144,61 +1362,75 @@ class _SawitQHomeState extends State<SawitQHome> {
     String value,
     String note,
     IconData icon,
-    Color tint,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: Colors.white,
+    Color tint, {
+    VoidCallback? onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFEBEFEB)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+        child: Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFEBEFEB)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: tint,
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Icon(icon, size: 18, color: const Color(0xFF315D40)),
+              Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: tint,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(icon, size: 18, color: const Color(0xFF315D40)),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    onTap == null
+                        ? Icons.more_horiz
+                        : Icons.chevron_right_rounded,
+                    color: Colors.grey.shade400,
+                    size: 20,
+                  ),
+                ],
               ),
-              const Spacer(),
-              Icon(Icons.more_horiz, color: Colors.grey.shade400, size: 20),
+              const SizedBox(height: 15),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.grey.shade600,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1D2B23),
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                note,
+                style: const TextStyle(
+                  fontSize: 10,
+                  color: Color(0xFF578665),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 15),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 11,
-              color: Colors.grey.shade600,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 21,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF1D2B23),
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            note,
-            style: const TextStyle(
-              fontSize: 10,
-              color: Color(0xFF578665),
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -2075,6 +2307,110 @@ class _SawitQHomeState extends State<SawitQHome> {
       ),
     );
   }
+}
+
+class _DashboardPeriod {
+  const _DashboardPeriod({required this.label, this.start, this.end});
+
+  final String label;
+  final DateTime? start;
+  final DateTime? end;
+
+  bool includes(FarmHarvestRecord record) {
+    final date = record.periodEndDate;
+    if (start != null && date.isBefore(start!)) return false;
+    if (end != null && date.isAfter(end!)) return false;
+    return true;
+  }
+}
+
+class _DashboardPopupSheet extends StatelessWidget {
+  const _DashboardPopupSheet({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.child,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+      ),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          Container(
+            width: 42,
+            height: 4,
+            decoration: BoxDecoration(
+              color: const Color(0xFFDCE3DD),
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 20, 18, 14),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 24,
+                  backgroundColor: SawitQColors.paleGreen,
+                  child: Icon(icon, color: SawitQColors.forest),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          color: SawitQColors.text,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          color: SawitQColors.mutedText,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded),
+                  tooltip: 'Tutup',
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              child: child,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Activity {

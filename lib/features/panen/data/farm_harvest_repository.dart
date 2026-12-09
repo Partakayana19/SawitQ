@@ -32,7 +32,8 @@ class FarmHarvestRepository {
 
   Future<void> create({
     required String farmId,
-    required DateTime date,
+    required DateTime periodStartDate,
+    required DateTime periodEndDate,
     required FarmHarvestMethod method,
     required String? tphName,
     required double? weightKg,
@@ -42,7 +43,9 @@ class FarmHarvestRepository {
   }) async {
     await _client.from('farm_harvest_records').insert({
       'farm_id': farmId,
-      'harvest_date': _dateOnly(date),
+      'harvest_date': _dateOnly(periodEndDate),
+      'period_start_date': _dateOnly(periodStartDate),
+      'period_end_date': _dateOnly(periodEndDate),
       'method': method.databaseValue,
       'tph_name': tphName,
       'weight_kg': weightKg,
@@ -54,7 +57,8 @@ class FarmHarvestRepository {
 
   Future<void> update({
     required String recordId,
-    required DateTime date,
+    required DateTime periodStartDate,
+    required DateTime periodEndDate,
     required FarmHarvestMethod method,
     required String? tphName,
     required double? weightKg,
@@ -65,7 +69,9 @@ class FarmHarvestRepository {
     await _client
         .from('farm_harvest_records')
         .update({
-          'harvest_date': _dateOnly(date),
+          'harvest_date': _dateOnly(periodEndDate),
+          'period_start_date': _dateOnly(periodStartDate),
+          'period_end_date': _dateOnly(periodEndDate),
           'method': method.databaseValue,
           'tph_name': tphName,
           'weight_kg': weightKg,

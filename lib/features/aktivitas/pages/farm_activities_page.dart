@@ -354,6 +354,8 @@ class _FarmActivityEntry {
     required this.detail,
     required this.icon,
     required this.isHarvest,
+    this.periodStartDate,
+    this.periodEndDate,
   });
 
   final PalmFarm farm;
@@ -363,6 +365,8 @@ class _FarmActivityEntry {
   final String detail;
   final IconData icon;
   final bool isHarvest;
+  final DateTime? periodStartDate;
+  final DateTime? periodEndDate;
 
   factory _FarmActivityEntry.fromCare(
     PalmFarm farm,
@@ -421,6 +425,8 @@ class _FarmActivityEntry {
     ].join(' • '),
     icon: Icons.agriculture_outlined,
     isHarvest: true,
+    periodStartDate: record.periodStartDate,
+    periodEndDate: record.periodEndDate,
   );
 }
 
@@ -570,7 +576,10 @@ class _FarmActivityCard extends StatelessWidget {
     final color = entry.isHarvest
         ? SawitQColors.orangeDark
         : SawitQColors.forest;
-    final dateText = _formatDate(entry.date);
+    final dateText =
+        entry.periodStartDate != null && entry.periodEndDate != null
+        ? _formatPeriod(entry.periodStartDate!, entry.periodEndDate!)
+        : _formatDate(entry.date);
     return Card(
       margin: const EdgeInsets.only(bottom: 9),
       child: ListTile(
@@ -637,6 +646,18 @@ class _FarmActivityCard extends StatelessWidget {
       return 'Hari ini';
     }
     return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+  }
+
+  String _formatPeriod(DateTime start, DateTime end) {
+    String format(DateTime date) =>
+        '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/${date.year}';
+    if (start.year == end.year &&
+        start.month == end.month &&
+        start.day == end.day) {
+      return format(start);
+    }
+    return '${format(start)}–${format(end)}';
   }
 }
 

@@ -19,7 +19,8 @@ class FarmHarvestRecord {
   const FarmHarvestRecord({
     required this.id,
     required this.farmId,
-    required this.date,
+    required this.periodStartDate,
+    required this.periodEndDate,
     required this.method,
     required this.tphName,
     required this.weightKg,
@@ -30,7 +31,9 @@ class FarmHarvestRecord {
 
   final String id;
   final String farmId;
-  final DateTime date;
+  final DateTime periodStartDate;
+  final DateTime periodEndDate;
+  DateTime get date => periodEndDate;
   final FarmHarvestMethod method;
   final String? tphName;
   final double? weightKg;
@@ -42,7 +45,12 @@ class FarmHarvestRecord {
       FarmHarvestRecord(
         id: map['id'] as String,
         farmId: map['farm_id'] as String,
-        date: DateTime.parse(map['harvest_date'] as String),
+        periodStartDate: DateTime.parse(
+          map['period_start_date'] as String? ?? map['harvest_date'] as String,
+        ),
+        periodEndDate: DateTime.parse(
+          map['period_end_date'] as String? ?? map['harvest_date'] as String,
+        ),
         method: FarmHarvestMethod.fromDatabaseValue(map['method'] as String),
         tphName: map['tph_name'] as String?,
         weightKg: (map['weight_kg'] as num?)?.toDouble(),

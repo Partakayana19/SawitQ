@@ -16,6 +16,7 @@
 - `migrations/20261208090000_tbs_price_chat.sql`: percakapan privat Petani dengan Pabrik/Lapak untuk menanyakan harga TBS.
 - `migrations/20261208100000_fertilizer_guides.sql`: tabel panduan dosis pupuk mineral/gambut, soil type tiap kebun, dan data acuan per umur yang dipakai kalkulator.
 - `migrations/20261208110000_care_manual_fertilizer_dose.sql`: dosis manual kg/pokok pada tugas pemupukan; kolom jumlah tetap menyimpan total kebutuhan kebun.
+- `migrations/20261208120000_harvest_periods.sql`: tanggal mulai dan akhir periode panen, backfill catatan lama, validasi rentang, dan indeks periode.
 
 ## Menerapkan skema
 
@@ -24,6 +25,7 @@ Buka file migration di SQL Editor project Supabase dan jalankan berurutan dari t
 Migration membuat profil otomatis untuk akun Auth baru. Role yang diterima pada pendaftaran publik: `petani_mandiri`, `kelompok`, `kud`, `pekerja`, `pabrik`, dan `lapak`. `owner` adalah role internal yang hanya dapat diberikan administrator melalui jalur tepercaya; role tidak bisa dipilih saat mendaftar atau diubah oleh klien. Hak akses profil dibatasi per akun; pengguna dapat memperbarui nama, organisasi, telepon, serta nama kebun tampilan. Kredensial tetap dikelola oleh Supabase Auth.
 
 Pada tugas pemupukan, dosis manual diisi dalam satuan per pokok dan aplikasi menghitung total berdasarkan jumlah pokok normal serta sisipan. Terapkan migration `20261208110000_care_manual_fertilizer_dose.sql` setelah migration `20261208100000_fertilizer_guides.sql` agar dosis per pokok manual juga tersimpan terpisah dari total kebutuhan kebun.
+Catatan panen mendukung rentang tanggal inklusif untuk periode beberapa hari. Terapkan migration `20261208120000_harvest_periods.sql` setelah migration sebelumnya; catatan lama otomatis menjadi periode satu hari. Total berat pada ringkasan per periode diatribusikan ke tanggal akhir panen.
 Migration kebun menyimpan nama, luas hektare, alamat, serta jumlah pokok Normal, Abnormal, Sisipan, dan Sawit Jantan. Migration terbaru menambahkan tahun tanam pertama dan catatan tahun/jumlah untuk setiap batch sisipan; umur dihitung aplikasi dari tahun tanam. Setiap kebun juga memiliki riwayat perawatan (pemupukan, penyemprotan, kastrasi, sanitasi, pruning, dan jenis Lainnya yang namanya diisi manual) dan panen TBS (Timbang TPH, Bagi Rata, Bagi Tandan). RLS membatasi data kebun dan aktivitas terkait ke akun pemilik; akun petani mandiri, kelompok, dan KUD dapat mengelola kebunnya masing-masing. Berbagi kebun antaranggota organisasi memerlukan skema keanggotaan tersendiri. Untuk produksi, buat kebijakan dan skema terpisah untuk transaksi dan pekerja; jangan pernah menaruh service-role key di aplikasi Flutter.
 
 Marketplace dapat digunakan setelah migration `20261208070000_marketplace.sql` diterapkan. Petani mandiri, kelompok, dan KUD dapat memasang produk; akun Pabrik/Lapak dapat memesan produk, sementara penjual juga dapat bertransaksi sebagai pembeli. Penerimaan pesanan mengurangi stok secara atomik melalui RPC; akses data transaksi dibatasi ke pihak pembeli dan penjual. Migration ini belum otomatis diterapkan ke project Supabase.
