@@ -46,11 +46,16 @@ class FarmCareRepository {
       'farm_id': farmId,
       'activity_type': type.databaseValue,
       'activity_date': _dateOnly(date),
+      'status': 'selesai',
+      'completed_at': _dateOnly(date),
       'product_name': productName,
       'quantity': quantity,
+      'actual_quantity': quantity,
       'unit': unit,
       'cost': cost,
+      'actual_cost': cost,
       'notes': notes,
+      'completion_notes': notes,
     };
     if (dosePerPalm != null) {
       payload['dose_per_palm'] = dosePerPalm;
@@ -87,6 +92,7 @@ class FarmCareRepository {
     required DateTime date,
     required String? productName,
     required String? customActivityName,
+    required bool isCompleted,
     required double? quantity,
     required double? dosePerPalm,
     required bool includeDosePerPalm,
@@ -103,6 +109,14 @@ class FarmCareRepository {
       'cost': cost,
       'notes': notes,
     };
+    if (isCompleted) {
+      payload.addAll({
+        'completed_at': _dateOnly(date),
+        'actual_quantity': quantity,
+        'actual_cost': cost,
+        'completion_notes': notes,
+      });
+    }
     if (dosePerPalm != null || includeDosePerPalm) {
       payload['dose_per_palm'] = dosePerPalm;
     }

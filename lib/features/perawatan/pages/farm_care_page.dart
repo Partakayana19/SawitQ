@@ -78,7 +78,7 @@ class _FarmCarePageState extends State<FarmCarePage> {
         notes: draft.notes,
       );
       await _load();
-      if (mounted) _message('Jadwal perawatan berhasil disimpan.');
+      if (mounted) _message('Pelaksanaan perawatan berhasil dicatat.');
     } catch (error) {
       if (mounted) {
         _message(
@@ -105,6 +105,7 @@ class _FarmCarePageState extends State<FarmCarePage> {
         date: draft.date,
         productName: draft.productName,
         customActivityName: draft.customActivityName,
+        isCompleted: activity.status == 'selesai',
         quantity: draft.quantity,
         dosePerPalm: draft.dosePerPalm,
         includeDosePerPalm:
@@ -447,7 +448,7 @@ class _CareActivityCard extends StatelessWidget {
     final date = activity.date;
     final detail = [
       if (activity.productName?.isNotEmpty ?? false) activity.productName,
-      if (activity.quantity != null)
+      if (!isDone && activity.quantity != null)
         '${formatThousands(activity.quantity!, decimals: activity.quantity! % 1 == 0 ? 0 : 1)} ${activity.unit ?? ''}'
             .trim(),
       if (activity.dosePerPalm != null)
@@ -481,38 +482,52 @@ class _CareActivityCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  activity.customActivityName ?? activity.type.label,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
                 Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      tooltip: 'Edit perawatan',
-                      onPressed: onEdit,
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    Expanded(
+                      child: Text(
+                        activity.customActivityName ?? activity.type.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: SawitQColors.text,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                        ),
+                      ),
                     ),
-                    IconButton(
+                    const SizedBox(width: 8),
+                    _CareActionButton(
+                      tooltip: 'Edit perawatan',
+                      icon: Icons.edit_outlined,
+                      foreground: SawitQColors.forest,
+                      background: SawitQColors.paleGreen,
+                      onPressed: onEdit,
+                    ),
+                    const SizedBox(width: 6),
+                    _CareActionButton(
                       tooltip: 'Hapus perawatan',
+                      icon: Icons.delete_outline_rounded,
+                      foreground: const Color(0xFFB3261E),
+                      background: const Color(0xFFFFEEEE),
                       onPressed: onDelete,
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.delete_outline, size: 18),
                     ),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year} • ${isDone ? 'Selesai' : 'Direncanakan'}',
+                  '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year} • ${isDone ? 'Sudah dilaksanakan' : 'Direncanakan'}',
                   style: const TextStyle(
                     color: SawitQColors.mutedText,
                     fontSize: 11,
                   ),
                 ),
-                if (isDone) ...[
+                if (isDone &&
+                    (activity.actualQuantity != null ||
+                        activity.actualCost != null ||
+                        (activity.completionNotes?.isNotEmpty ?? false))) ...[
                   const SizedBox(height: 8),
-                  _PlanActualSummary(activity: activity),
+                  _ExecutionSummary(activity: activity),
                 ],
                 if (detail.isNotEmpty) ...[
                   const SizedBox(height: 6),
@@ -521,7 +536,7 @@ class _CareActivityCard extends StatelessWidget {
                     style: const TextStyle(fontSize: 11, height: 1.4),
                   ),
                 ],
-                if (activity.cost > 0) ...[
+                if (!isDone && activity.cost > 0) ...[
                   const SizedBox(height: 5),
                   Text(
                     'Biaya Rp ${formatThousands(activity.cost)}',
@@ -559,25 +574,48 @@ class _CareActivityCard extends StatelessWidget {
   };
 }
 
-class _PlanActualSummary extends StatelessWidget {
-  const _PlanActualSummary({required this.activity});
+class _CareActionButton extends StatelessWidget {
+  const _CareActionButton({
+    required this.tooltip,
+    required this.icon,
+    required this.foreground,
+    required this.background,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final Color foreground;
+  final Color background;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    visualDensity: VisualDensity.compact,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+    style: IconButton.styleFrom(
+      foregroundColor: foreground,
+      backgroundColor: background,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+    ),
+    icon: Icon(icon, size: 17),
+  );
+}
+
+class _ExecutionSummary extends StatelessWidget {
+  const _ExecutionSummary({required this.activity});
 
   final FarmCareActivity activity;
 
   @override
   Widget build(BuildContext context) {
-    final plannedQuantity = activity.quantity == null
-        ? '—'
-        : '${formatThousands(activity.quantity!, decimals: activity.quantity! % 1 == 0 ? 0 : 1)} ${activity.unit ?? ''}'
-              .trim();
     final actualQuantity = activity.actualQuantity == null
-        ? 'Belum dicatat'
+        ? null
         : '${formatThousands(activity.actualQuantity!, decimals: activity.actualQuantity! % 1 == 0 ? 0 : 1)} ${activity.unit ?? ''}'
               .trim();
-    final actualCost = activity.actualCost;
-    final costDifference = actualCost == null
-        ? null
-        : actualCost - activity.cost;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(10),
@@ -589,30 +627,19 @@ class _PlanActualSummary extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Rencana vs aktual',
+            'Rincian pelaksanaan',
             style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 4),
-          Text(
-            'Jumlah: rencana $plannedQuantity • aktual $actualQuantity',
-            style: const TextStyle(fontSize: 10),
-          ),
-          Text(
-            'Biaya: rencana Rp ${formatThousands(activity.cost)} • aktual ${actualCost == null ? 'Belum dicatat' : 'Rp ${formatThousands(actualCost)}'}',
-            style: const TextStyle(fontSize: 10),
-          ),
-          if (costDifference != null)
+          if (actualQuantity != null)
             Text(
-              costDifference == 0
-                  ? 'Biaya sesuai rencana'
-                  : 'Selisih biaya ${costDifference > 0 ? '+' : '-'}Rp ${formatThousands(costDifference.abs())}',
-              style: TextStyle(
-                fontSize: 10,
-                color: costDifference > 0
-                    ? SawitQColors.orangeDark
-                    : SawitQColors.forest,
-                fontWeight: FontWeight.w700,
-              ),
+              'Jumlah terlaksana: $actualQuantity',
+              style: const TextStyle(fontSize: 10),
+            ),
+          if (activity.actualCost != null)
+            Text(
+              'Biaya pelaksanaan: Rp ${formatThousands(activity.actualCost!)}',
+              style: const TextStyle(fontSize: 10),
             ),
           if ((activity.completionNotes ?? '').isNotEmpty)
             Text(
@@ -1245,7 +1272,9 @@ class _CareFormSheetState extends State<_CareFormSheet> {
               ThousandsInputFormatter(allowDecimal: true),
             ],
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'Jumlah (opsional)'),
+            decoration: const InputDecoration(
+              labelText: 'Jumlah digunakan (opsional)',
+            ),
             validator: _validateOptionalNumber,
           ),
         ),
@@ -1386,7 +1415,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
-                  'Catat perawatan',
+                  'Catat pelaksanaan',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 14),
@@ -1440,7 +1469,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
                   onPressed: _pickDate,
                   icon: const Icon(Icons.calendar_today_outlined),
                   label: Text(
-                    'Tanggal: ${_date.day.toString().padLeft(2, '0')}/${_date.month.toString().padLeft(2, '0')}/${_date.year}',
+                    'Tanggal pelaksanaan: ${_date.day.toString().padLeft(2, '0')}/${_date.month.toString().padLeft(2, '0')}/${_date.year}',
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -1483,7 +1512,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
                     icon: const Icon(Icons.save_outlined),
                     label: Text(
                       widget.initial == null
-                          ? 'Simpan jadwal'
+                          ? 'Simpan pelaksanaan'
                           : 'Simpan perubahan',
                     ),
                   ),
