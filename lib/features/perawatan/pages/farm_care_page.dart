@@ -107,6 +107,8 @@ class _FarmCarePageState extends State<FarmCarePage> {
         customActivityName: draft.customActivityName,
         quantity: draft.quantity,
         dosePerPalm: draft.dosePerPalm,
+        includeDosePerPalm:
+            draft.dosePerPalm != null || activity.dosePerPalm != null,
         unit: draft.unit,
         cost: draft.cost,
         notes: draft.notes,
@@ -1402,13 +1404,18 @@ class _CareFormSheetState extends State<_CareFormSheet> {
                       )
                       .toList(),
                   onChanged: (type) => setState(() {
+                    final previousType = _type;
                     _type = type ?? FarmCareType.pemupukan;
                     if (_type != FarmCareType.lainnya) {
                       _customActivityController.clear();
                     }
-                    if (_type != FarmCareType.pemupukan) {
+                    if (previousType == FarmCareType.pemupukan &&
+                        _type != FarmCareType.pemupukan) {
+                      _quantityController.clear();
+                      _dosePerPalmController.clear();
+                      _unitController.clear();
                       _isManualDose = false;
-                    } else {
+                    } else if (_type == FarmCareType.pemupukan) {
                       _syncFertilizerQuantity();
                     }
                   }),

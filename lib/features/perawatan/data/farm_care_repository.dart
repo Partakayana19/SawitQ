@@ -48,11 +48,13 @@ class FarmCareRepository {
       'activity_date': _dateOnly(date),
       'product_name': productName,
       'quantity': quantity,
-      'dose_per_palm': dosePerPalm,
       'unit': unit,
       'cost': cost,
       'notes': notes,
     };
+    if (dosePerPalm != null) {
+      payload['dose_per_palm'] = dosePerPalm;
+    }
     if (customActivityName != null) {
       payload['custom_activity_name'] = customActivityName;
     }
@@ -87,6 +89,7 @@ class FarmCareRepository {
     required String? customActivityName,
     required double? quantity,
     required double? dosePerPalm,
+    required bool includeDosePerPalm,
     required String? unit,
     required double cost,
     required String? notes,
@@ -96,11 +99,13 @@ class FarmCareRepository {
       'activity_date': _dateOnly(date),
       'product_name': productName,
       'quantity': quantity,
-      'dose_per_palm': dosePerPalm,
       'unit': unit,
       'cost': cost,
       'notes': notes,
     };
+    if (dosePerPalm != null || includeDosePerPalm) {
+      payload['dose_per_palm'] = dosePerPalm;
+    }
     if (customActivityName != null || clearCustomActivityName) {
       payload['custom_activity_name'] = customActivityName;
     }
