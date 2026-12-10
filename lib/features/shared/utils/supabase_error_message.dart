@@ -17,6 +17,9 @@ String userFacingSupabaseError(Object error) {
     }
     return 'Supabase $code: ${error.message}';
   }
+  if (error is FunctionsFetchException) {
+    return 'Layanan pembuatan akun anggota belum dapat dihubungi. Pastikan Edge Function create-organization-member sudah di-deploy ke project Supabase yang benar, lalu periksa koneksi internet.';
+  }
   if (error is AuthException) return error.message;
   return error.toString();
 }

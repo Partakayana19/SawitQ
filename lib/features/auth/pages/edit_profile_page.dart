@@ -118,8 +118,12 @@ class _EditProfilePageState extends State<EditProfilePage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Profil petani',
+                            Text(
+                              widget.profile.role == SawitQRole.kelompok
+                                  ? 'Profil kelompok'
+                                  : widget.profile.role == SawitQRole.kud
+                                  ? 'Profil KUD'
+                                  : 'Profil akun',
                               style: TextStyle(fontWeight: FontWeight.w800),
                             ),
                             const SizedBox(height: 3),
@@ -170,32 +174,34 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   validator: _validatePhone,
                 ),
                 const SizedBox(height: 12),
-                TextFormField(
-                  controller: _preferredFarmController,
-                  textCapitalization: TextCapitalization.words,
-                  maxLength: 120,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama kebun untuk ditampilkan di Beranda',
-                    hintText: 'Contoh: Kebun Sawit Berkah',
-                    prefixIcon: Icon(Icons.forest_outlined),
+                if (widget.profile.role == SawitQRole.petaniMandiri) ...[
+                  TextFormField(
+                    controller: _preferredFarmController,
+                    textCapitalization: TextCapitalization.words,
+                    maxLength: 120,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama kebun untuk ditampilkan di Beranda',
+                      hintText: 'Contoh: Kebun Sawit Berkah',
+                      prefixIcon: Icon(Icons.forest_outlined),
+                    ),
+                    validator: _validatePreferredFarmName,
                   ),
-                  validator: _validatePreferredFarmName,
-                ),
-                Container(
-                  padding: const EdgeInsets.all(13),
-                  decoration: BoxDecoration(
-                    color: SawitQColors.orangeSoft,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Text(
-                    'Nama ini hanya menjadi nama tampilan di Beranda. Nama dan data kebun pada menu Kebun tidak akan berubah. Kosongkan untuk memakai nama kebun utama.',
-                    style: TextStyle(
-                      color: SawitQColors.orangeDark,
-                      fontSize: 11,
-                      height: 1.45,
+                  Container(
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      color: SawitQColors.orangeSoft,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Text(
+                      'Nama ini hanya menjadi nama tampilan di Beranda. Nama dan data kebun pada menu Kebun tidak akan berubah. Kosongkan untuk memakai nama kebun utama.',
+                      style: TextStyle(
+                        color: SawitQColors.orangeDark,
+                        fontSize: 11,
+                        height: 1.45,
+                      ),
                     ),
                   ),
-                ),
+                ],
                 const SizedBox(height: 22),
                 SizedBox(
                   height: 50,

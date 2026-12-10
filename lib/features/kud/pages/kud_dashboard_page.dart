@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../auth/models/user_profile.dart';
-import '../../farms/pages/farm_management_page.dart';
 import '../../marketplace/pages/marketplace_page.dart';
+import '../../organization_members/pages/organization_management_page.dart';
 import '../../pricing/pages/tbs_price_page.dart';
 import '../../shared/widgets/role_workspace_page.dart';
 
@@ -29,19 +29,15 @@ class KudDashboardPage extends StatelessWidget {
         Icons.scale_outlined,
       ),
       RoleShortcut(
-        'Kebun',
-        'Tambah dan kelola kebun KUD',
-        Icons.park_outlined,
+        'Anggota & Kebun',
+        'Kelola anggota dan tautkan kebunnya',
+        Icons.groups_outlined,
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => FarmManagementPage(
-              ownerId: profile.id,
-              roleLabel: profile.role.label,
-            ),
+            builder: (_) => OrganizationManagementPage(profile: profile),
           ),
         ),
       ),
-      RoleShortcut('Anggota', 'Data anggota koperasi', Icons.groups_outlined),
       RoleShortcut(
         'Transaksi',
         'Pembayaran dan simpanan',

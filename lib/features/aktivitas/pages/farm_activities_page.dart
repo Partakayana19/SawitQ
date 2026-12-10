@@ -93,7 +93,8 @@ class _FarmActivitiesPageState extends State<FarmActivitiesPage> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Aktivitas belum dapat dimuat. Pastikan migration perawatan dan panen sudah diterapkan.';
+        _errorMessage =
+            'Aktivitas belum dapat dimuat. Pastikan migration perawatan dan panen sudah diterapkan.';
       });
       debugPrint('Load farm activities failed: $error');
     }
@@ -120,7 +121,7 @@ class _FarmActivitiesPageState extends State<FarmActivitiesPage> {
         farms: _farms,
         title: harvest
             ? 'Pilih kebun untuk catat panen'
-            : 'Pilih kebun untuk tugas',
+            : 'Pilih kebun untuk perawatan',
         icon: harvest ? Icons.agriculture_outlined : Icons.checklist_outlined,
       ),
     );
@@ -170,7 +171,7 @@ class _FarmActivitiesPageState extends State<FarmActivitiesPage> {
             children: [
               Expanded(
                 child: _ActivityAction(
-                  title: 'Catat panen',
+                  title: 'Panen TBS',
                   icon: Icons.add_circle_outline,
                   onTap: () => _openFarmActivity(harvest: true),
                 ),
@@ -178,7 +179,7 @@ class _FarmActivitiesPageState extends State<FarmActivitiesPage> {
               const SizedBox(width: 12),
               Expanded(
                 child: _ActivityAction(
-                  title: 'Tambah tugas',
+                  title: 'Perawatan Kebun',
                   icon: Icons.add_task,
                   onTap: () => _openFarmActivity(harvest: false),
                 ),
@@ -712,7 +713,7 @@ class _EmptyFarmActivities extends StatelessWidget {
         Text('Belum ada aktivitas pada kebunmu'),
         SizedBox(height: 4),
         Text(
-          'Catat panen atau tugas untuk mulai membuat riwayat.',
+          'Catat panen TBS atau perawatan kebun untuk mulai membuat riwayat.',
           textAlign: TextAlign.center,
           style: TextStyle(color: SawitQColors.mutedText, fontSize: 11),
         ),

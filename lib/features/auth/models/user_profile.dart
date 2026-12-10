@@ -5,6 +5,7 @@ enum SawitQRole {
   pekerja('pekerja', 'Pekerja Kebun'),
   pabrik('pabrik', 'Pabrik'),
   lapak('lapak', 'Lapak'),
+  anggota('anggota', 'Anggota Kelompok'),
   owner('owner', 'Owner SawitQ');
 
   const SawitQRole(this.databaseValue, this.label);

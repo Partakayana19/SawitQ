@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../features/farms/models/palm_farm.dart';
+import '../../farms/data/farm_repository.dart';
+import '../../farms/pages/farm_management_page.dart';
 import '../../fertilizer/pages/fertilizer_calculator_page.dart';
 import '../../fertilizer/pages/fertilizer_guide_page.dart';
 import '../../fertilizer/data/fertilizer_guide_repository.dart';
@@ -9,6 +11,7 @@ import '../../fertilizer/models/fertilizer_guide.dart';
 import '../../shared/utils/supabase_error_message.dart';
 import '../../shared/utils/number_format.dart';
 import '../../../theme/sawitq_theme.dart';
+import '../../weather/pages/bmkg_farm_weather_sheet.dart';
 import '../data/farm_care_repository.dart';
 import '../models/farm_care_activity.dart';
 
@@ -23,6 +26,7 @@ class FarmCarePage extends StatefulWidget {
 
 class _FarmCarePageState extends State<FarmCarePage> {
   late final FarmCareRepository _repository;
+  late PalmFarm _farm;
   List<FarmCareActivity> _activities = const [];
   bool _isLoading = true;
   String? _errorMessage;
@@ -30,6 +34,7 @@ class _FarmCarePageState extends State<FarmCarePage> {
   @override
   void initState() {
     super.initState();
+    _farm = widget.farm;
     _repository = FarmCareRepository(Supabase.instance.client);
     _load();
   }
@@ -40,7 +45,7 @@ class _FarmCarePageState extends State<FarmCarePage> {
       _errorMessage = null;
     });
     try {
-      final records = await _repository.fetchForFarm(widget.farm.id);
+      final records = await _repository.fetchForFarm(_farm.id);
       if (!mounted) return;
       setState(() {
         _activities = records;
@@ -61,12 +66,12 @@ class _FarmCarePageState extends State<FarmCarePage> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => _CareFormSheet(farm: widget.farm),
+      builder: (context) => _CareFormSheet(farm: _farm),
     );
     if (draft == null || !mounted) return;
     try {
       await _repository.create(
-        farmId: widget.farm.id,
+        farmId: _farm.id,
         type: draft.type,
         date: draft.date,
         productName: draft.productName,
@@ -93,8 +98,7 @@ class _FarmCarePageState extends State<FarmCarePage> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) =>
-          _CareFormSheet(farm: widget.farm, initial: activity),
+      builder: (context) => _CareFormSheet(farm: _farm, initial: activity),
     );
     if (draft == null || !mounted) return;
     try {
@@ -186,17 +190,65 @@ class _FarmCarePageState extends State<FarmCarePage> {
 
   Future<void> _openFertilizerGuide() async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => FertilizerGuidePage(farm: widget.farm),
-      ),
+      MaterialPageRoute<void>(builder: (_) => FertilizerGuidePage(farm: _farm)),
     );
   }
 
   Future<void> _openFertilizerCalculator() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => FertilizerCalculatorPage(farm: widget.farm),
+        builder: (_) => FertilizerCalculatorPage(farm: _farm),
       ),
+    );
+  }
+
+  Future<void> _openWeatherForecast() async {
+    if (_farm.bmkgAdm4Code == null) {
+      final openManagement = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Lokasi BMKG belum diatur'),
+          content: const Text(
+            'Atur kode wilayah ADM4 pada data kebun agar prakiraan cuaca sesuai lokasi.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Nanti'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Kelola kebun'),
+            ),
+          ],
+        ),
+      );
+      if (openManagement != true || !mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              FarmManagementPage(ownerId: _farm.ownerId, roleLabel: 'Petani'),
+        ),
+      );
+      if (!mounted) return;
+      try {
+        final farms = await FarmRepository(
+          Supabase.instance.client,
+        ).fetchForOwner(_farm.ownerId);
+        final refreshedFarm = farms.where((farm) => farm.id == _farm.id);
+        if (refreshedFarm.isNotEmpty) {
+          setState(() => _farm = refreshedFarm.first);
+        }
+      } catch (error) {
+        debugPrint('Refresh farm weather location failed: $error');
+      }
+    }
+    if (_farm.bmkgAdm4Code == null || !mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => BmkgFarmWeatherSheet(farm: _farm),
     );
   }
 
@@ -214,7 +266,12 @@ class _FarmCarePageState extends State<FarmCarePage> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
                 children: [
-                  _FarmCareHeader(farm: widget.farm),
+                  _FarmCareHeader(farm: _farm),
+                  const SizedBox(height: 12),
+                  _WeatherForecastCard(
+                    hasLocation: _farm.bmkgAdm4Code != null,
+                    onTap: _openWeatherForecast,
+                  ),
                   const SizedBox(height: 18),
                   const Text(
                     'PANDUAN & DOSIS PUPUK',
@@ -229,7 +286,7 @@ class _FarmCarePageState extends State<FarmCarePage> {
                   _FertilizerToolCard(
                     icon: Icons.menu_book_rounded,
                     title: 'Panduan pupuk',
-                    subtitle: widget.farm.soilType == 'peat'
+                    subtitle: _farm.soilType == 'peat'
                         ? 'Rekomendasi untuk tanah gambut'
                         : 'Rekomendasi untuk tanah mineral',
                     background: SawitQColors.paleGreen,
@@ -241,7 +298,7 @@ class _FarmCarePageState extends State<FarmCarePage> {
                     icon: Icons.calculate_rounded,
                     title: 'Kalkulator dosis per kebun',
                     subtitle:
-                        '${formatThousands(widget.farm.normalCount + widget.farm.sisipanCount)} pokok normal + sisipan',
+                        '${formatThousands(_farm.normalCount + _farm.sisipanCount)} pokok normal + sisipan',
                     background: SawitQColors.orangeSoft,
                     iconColors: const [
                       SawitQColors.orangeDark,
@@ -301,7 +358,6 @@ class _FertilizerToolCard extends StatelessWidget {
     required this.iconColors,
     required this.onTap,
   });
-
   final IconData icon;
   final String title;
   final String subtitle;
@@ -374,6 +430,62 @@ class _FertilizerToolCard extends StatelessWidget {
               color: SawitQColors.mutedText,
               size: 22,
             ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _WeatherForecastCard extends StatelessWidget {
+  const _WeatherForecastCard({required this.hasLocation, required this.onTap});
+
+  final bool hasLocation;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: SawitQColors.orangeSoft,
+    borderRadius: BorderRadius.circular(18),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Padding(
+        padding: const EdgeInsets.all(15),
+        child: Row(
+          children: [
+            Icon(
+              Icons.wb_cloudy_outlined,
+              color: SawitQColors.orangeDark,
+              size: 23,
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Prakiraan cuaca kebun',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      color: SawitQColors.orangeDark,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    hasLocation
+                        ? 'BMKG 3 hari dan saran aktivitas kebun.'
+                        : 'Atur lokasi BMKG agar prakiraan sesuai kebun.',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: SawitQColors.orangeDark,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: SawitQColors.orangeDark),
           ],
         ),
       ),
@@ -940,38 +1052,24 @@ class _CareFormSheetState extends State<_CareFormSheet> {
   Future<void> _loadFertilizerGuide() async {
     try {
       final repository = FertilizerGuideRepository(Supabase.instance.client);
+      final farmRepository = FarmRepository(Supabase.instance.client);
       final results = await Future.wait([
         repository.fetchGuide(widget.farm.soilType),
-        repository.fetchSisipanBatches(widget.farm.id),
+        farmRepository.fetchSisipanBatches(widget.farm.id),
       ]);
       final guide = results[0] as FertilizerGuideData;
-      final batches = results[1] as List<Map<String, dynamic>>;
+      final batches = results[1] as List<FarmSisipanBatch>;
       final currentYear = DateTime.now().year;
-      final cohorts = <FertilizerPalmCohort>[];
-      if (widget.farm.plantingYear != null) {
-        cohorts.add(
-          FertilizerPalmCohort(
-            ageYears: currentYear - widget.farm.plantingYear!,
-            count: widget.farm.normalCount,
-          ),
-        );
-      }
-      var batchCount = 0;
-      for (final batch in batches) {
-        final count = (batch['count'] as num).toInt();
-        batchCount += count;
-        cohorts.add(
-          FertilizerPalmCohort(
-            ageYears: currentYear - (batch['planted_year'] as num).toInt(),
-            count: count,
-          ),
-        );
-      }
-      final calculation = FertilizerDoseCalculator.calculate(
-        cohorts: cohorts,
+      final estimate = FertilizerDoseCalculator.calculateForFarm(
+        farm: widget.farm,
+        sisipanBatches: batches,
+        normalPalmCount: widget.farm.normalCount,
+        plantingYear: widget.farm.plantingYear,
+        calculationYear: currentYear,
         ageBands: guide.ageBands,
         rates: guide.rates,
       );
+      final calculation = estimate.dose;
       final namesByCode = <String, String>{};
       final semester1ByCode = <String, double>{};
       final semester2ByCode = <String, double>{};
@@ -1002,21 +1100,12 @@ class _CareFormSheetState extends State<_CareFormSheet> {
             ),
           )
           .toList();
-      final legacySisipanCount = (widget.farm.sisipanCount - batchCount).clamp(
-        0,
-        widget.farm.sisipanCount,
-      );
       if (!mounted) return;
       setState(() {
         _fertilizerGuide = _FertilizerTaskGuide(
           options: options,
           includedPalmCount: calculation.includedPalmCount,
-          excludedPalmCount:
-              calculation.excludedPalmCount +
-              legacySisipanCount +
-              (widget.farm.plantingYear == null ? widget.farm.normalCount : 0) +
-              widget.farm.abnormalCount +
-              widget.farm.sawitJantanCount,
+          excludedPalmCount: estimate.totalExcludedCount,
         );
         _isLoadingFertilizerGuide = false;
         _fertilizerGuideError = null;
@@ -1067,8 +1156,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
     }
   }
 
-  int get _manualPalmCount =>
-      widget.farm.normalCount + widget.farm.sisipanCount;
+  int get _manualPalmCount => widget.farm.totalPalms;
 
   void _syncManualDoseTotal() {
     final dose = parseGroupedNumber(_dosePerPalmController.text);
@@ -1229,6 +1317,34 @@ class _CareFormSheetState extends State<_CareFormSheet> {
         onChanged: _selectFertilizer,
       ),
       const SizedBox(height: 12),
+      SegmentedButton<bool>(
+        segments: [
+          const ButtonSegment<bool>(
+            value: false,
+            icon: Icon(Icons.auto_awesome_outlined),
+            label: Text('Otomatis'),
+          ),
+          const ButtonSegment<bool>(
+            value: true,
+            icon: Icon(Icons.edit_outlined),
+            label: Text('Manual'),
+          ),
+        ],
+        selected: {_isManualDose},
+        onSelectionChanged: (selection) {
+          setState(() {
+            _isManualDose = selection.first;
+            if (_isManualDose) {
+              _syncManualDoseTotal();
+            } else {
+              _syncFertilizerQuantity();
+            }
+          });
+        },
+        showSelectedIcon: false,
+        expandedInsets: EdgeInsets.zero,
+      ),
+      const SizedBox(height: 12),
       if (_isManualDose || amount <= 0)
         ..._buildManualFertilizerFields(includeProduct: false)
       else
@@ -1339,7 +1455,7 @@ class _CareFormSheetState extends State<_CareFormSheet> {
         suffixText: 'kg',
         prefixIcon: const Icon(Icons.inventory_2_outlined),
         helperText:
-            '${formatThousands(_manualPalmCount)} pokok normal + sisipan × dosis per pokok',
+            '${formatThousands(_manualPalmCount)} pokok tercatat di kebun × dosis per pokok',
       ),
     ),
   ];

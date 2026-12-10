@@ -11,7 +11,8 @@ enum FarmHarvestMethod {
   static FarmHarvestMethod fromDatabaseValue(String value) =>
       FarmHarvestMethod.values.firstWhere(
         (method) => method.databaseValue == value,
-        orElse: () => throw FormatException('Metode panen tidak dikenal: $value'),
+        orElse: () =>
+            throw FormatException('Metode panen tidak dikenal: $value'),
       );
 }
 
@@ -40,6 +41,18 @@ class FarmHarvestRecord {
   final int? bunchCount;
   final int? shareCount;
   final String? notes;
+
+  double? get averageBunchWeightKg {
+    final weight = weightKg;
+    final bunches = bunchCount;
+    if (method != FarmHarvestMethod.timbangTph ||
+        weight == null ||
+        bunches == null ||
+        bunches <= 0) {
+      return null;
+    }
+    return weight / bunches;
+  }
 
   factory FarmHarvestRecord.fromMap(Map<String, dynamic> map) =>
       FarmHarvestRecord(

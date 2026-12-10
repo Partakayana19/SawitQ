@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth_screen.dart';
@@ -14,10 +18,14 @@ import 'features/farms/pages/farm_management_page.dart';
 import 'features/panen/data/farm_harvest_repository.dart';
 import 'features/panen/models/farm_harvest_record.dart';
 import 'features/panen/pages/farm_harvest_page.dart';
+import 'features/panen/pages/thermal_printer_settings_page.dart';
+import 'features/panen/services/harvest_period_report_service.dart';
+import 'features/panen/services/thermal_printer_service.dart';
 import 'features/perawatan/data/farm_care_repository.dart';
 import 'features/perawatan/models/farm_care_activity.dart';
 import 'features/kelompok/pages/kelompok_dashboard_page.dart';
 import 'features/kud/pages/kud_dashboard_page.dart';
+import 'features/organization_members/pages/organization_member_home_page.dart';
 import 'features/marketplace/pages/marketplace_page.dart';
 import 'features/marketplace/pages/marketplace_buyer_dashboard_page.dart';
 import 'features/pekerja/pages/pekerja_dashboard_page.dart';
@@ -161,6 +169,10 @@ class _AuthGateState extends State<AuthGate> {
         onSignOut: signOut,
       ),
       SawitQRole.owner => OwnerPriceDashboardPage(
+        profile: profile,
+        onSignOut: signOut,
+      ),
+      SawitQRole.anggota => OrganizationMemberHomePage(
         profile: profile,
         onSignOut: signOut,
       ),
@@ -430,66 +442,179 @@ class _SawitQHomeState extends State<SawitQHome> {
         subtitle:
             'Total ${formatThousands(totalKg, decimals: 1)} kg · ${records.length} catatan panen',
         icon: Icons.agriculture_outlined,
-        child: records.isEmpty
-            ? const Padding(
+        child: Column(
+          children: [
+            _ProductionReportActions(
+              onPdf: () => _printProductionPdf(period, records),
+              onShare: () => _shareProductionPdf(period, records),
+              onThermal: () => _printProductionThermal(period, records),
+              onPrinterSettings: _openThermalPrinterSettings,
+            ),
+            if (records.isEmpty)
+              const Padding(
                 padding: EdgeInsets.symmetric(vertical: 28),
                 child: Center(
                   child: Text('Belum ada catatan panen di periode ini.'),
                 ),
               )
-            : Column(
-                children: [
-                  for (final record in records)
-                    ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                      leading: const CircleAvatar(
-                        backgroundColor: SawitQColors.orangeSoft,
-                        child: Icon(
-                          Icons.scale_outlined,
-                          color: SawitQColors.orangeDark,
-                        ),
-                      ),
-                      title: Text(
-                        _dashboardFarms
-                                .where((farm) => farm.id == record.farmId)
-                                .firstOrNull
-                                ?.name ??
-                            record.method.label,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        '${record.method.label} · ${_formatHarvestPeriod(record.periodStartDate, record.periodEndDate)}${record.tphName == null ? '' : ' · TPH ${record.tphName}'}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: Text(
-                        record.weightKg == null
-                            ? '${formatThousands(record.bunchCount ?? 0)} tandan'
-                            : '${formatThousands(record.weightKg!, decimals: 1)} kg',
-                        style: const TextStyle(
-                          color: SawitQColors.forest,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      onTap: () {
-                        final farm = _dashboardFarms
-                            .where((item) => item.id == record.farmId)
-                            .firstOrNull;
-                        Navigator.pop(sheetContext);
-                        if (farm != null) {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => FarmHarvestPage(farm: farm),
-                            ),
-                          );
-                        }
-                      },
+            else ...[
+              for (final record in records)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  leading: const CircleAvatar(
+                    backgroundColor: SawitQColors.orangeSoft,
+                    child: Icon(
+                      Icons.scale_outlined,
+                      color: SawitQColors.orangeDark,
                     ),
-                ],
-              ),
+                  ),
+                  title: Text(
+                    _dashboardFarms
+                            .where((farm) => farm.id == record.farmId)
+                            .firstOrNull
+                            ?.name ??
+                        record.method.label,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    '${record.method.label} · ${_formatHarvestPeriod(record.periodStartDate, record.periodEndDate)}${record.tphName == null ? '' : ' · TPH ${record.tphName}'}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Text(
+                    record.weightKg == null
+                        ? '${formatThousands(record.bunchCount ?? 0)} tandan'
+                        : '${formatThousands(record.weightKg!, decimals: 1)} kg${record.bunchCount == null ? '' : '\n${formatThousands(record.bunchCount!)} tandan'}${record.averageBunchWeightKg == null ? '' : '\nBJR ${formatThousands(record.averageBunchWeightKg!, decimals: 2)} kg'}',
+                    style: const TextStyle(
+                      color: SawitQColors.forest,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  onTap: () {
+                    final farm = _dashboardFarms
+                        .where((item) => item.id == record.farmId)
+                        .firstOrNull;
+                    Navigator.pop(sheetContext);
+                    if (farm != null) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => FarmHarvestPage(farm: farm),
+                        ),
+                      );
+                    }
+                  },
+                ),
+            ],
+          ],
+        ),
       ),
     );
+  }
+
+  Map<String, String> get _harvestFarmNames => {
+    for (final farm in _dashboardFarms) farm.id: farm.name,
+  };
+
+  Future<List<int>> _productionPdfBytes(
+    _DashboardPeriod period,
+    List<FarmHarvestRecord> records,
+  ) => HarvestPeriodReportService.buildPdf(
+    periodLabel: period.label,
+    records: records,
+    farmNames: _harvestFarmNames,
+  );
+
+  Future<void> _printProductionPdf(
+    _DashboardPeriod period,
+    List<FarmHarvestRecord> records,
+  ) async {
+    try {
+      final bytes = await _productionPdfBytes(period, records);
+      await Printing.layoutPdf(
+        onLayout: (_) async => Uint8List.fromList(bytes),
+        name: HarvestPeriodReportService.fileName(period.label),
+      );
+    } catch (error) {
+      _showReportMessage('PDF belum dapat dicetak: $error');
+    }
+  }
+
+  Future<void> _shareProductionPdf(
+    _DashboardPeriod period,
+    List<FarmHarvestRecord> records,
+  ) async {
+    try {
+      final bytes = await _productionPdfBytes(period, records);
+      final filename = HarvestPeriodReportService.fileName(period.label);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              Uint8List.fromList(bytes),
+              mimeType: 'application/pdf',
+              name: filename,
+            ),
+          ],
+          fileNameOverrides: [filename],
+          subject: 'Laporan timbang produksi ${period.label}',
+          text: 'Laporan timbang produksi SawitQ · ${period.label}',
+          downloadFallbackEnabled: true,
+        ),
+      );
+    } catch (error) {
+      _showReportMessage('Laporan belum dapat dibagikan: $error');
+    }
+  }
+
+  Future<void> _printProductionThermal(
+    _DashboardPeriod period,
+    List<FarmHarvestRecord> records,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final address = prefs.getString(
+        ThermalPrinterSettingsPage.printerAddressKey,
+      );
+      if (address == null || address.isEmpty) {
+        _showReportMessage(
+          'Pilih printer terlebih dahulu di pengaturan printer.',
+        );
+        await _openThermalPrinterSettings();
+        return;
+      }
+      final bytes = await HarvestPeriodReportService.buildThermalReceipt(
+        periodLabel: period.label,
+        records: records,
+        farmNames: _harvestFarmNames,
+        paperWidthMm:
+            prefs.getInt(ThermalPrinterSettingsPage.paperWidthKey) ?? 58,
+        feedLines: prefs.getInt(ThermalPrinterSettingsPage.feedLinesKey) ?? 3,
+        cutPaper: prefs.getBool(ThermalPrinterSettingsPage.cutPaperKey) ?? true,
+      );
+      await createThermalPrinterService().printBytes(
+        address: address,
+        bytes: bytes,
+      );
+      _showReportMessage('Laporan dikirim ke printer.');
+    } catch (error) {
+      _showReportMessage('Cetak thermal gagal: $error');
+    }
+  }
+
+  Future<void> _openThermalPrinterSettings() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const ThermalPrinterSettingsPage(),
+      ),
+    );
+  }
+
+  void _showReportMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _showFarmAreaDetails() async {
@@ -596,6 +721,10 @@ class _SawitQHomeState extends State<SawitQHome> {
                 _buildBlocks(),
                 _buildActivities(),
                 _buildReports(),
+                if (_selectedTab == 4)
+                  const ThermalPrinterSettingsPage()
+                else
+                  const SizedBox.shrink(),
               ],
             ),
           ),
@@ -624,6 +753,11 @@ class _SawitQHomeState extends State<SawitQHome> {
             icon: Icon(Icons.insert_chart_outlined),
             selectedIcon: Icon(Icons.insert_chart),
             label: 'Laporan',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings),
+            label: 'Pengaturan',
           ),
         ],
       ),
@@ -745,7 +879,7 @@ class _SawitQHomeState extends State<SawitQHome> {
           children: [
             Expanded(
               child: _quickAction(
-                'Catat panen',
+                'Panen TBS',
                 Icons.add_circle_outline,
                 const Color(0xFF174B35),
                 widget.userId == null
@@ -756,7 +890,7 @@ class _SawitQHomeState extends State<SawitQHome> {
             const SizedBox(width: 10),
             Expanded(
               child: _quickAction(
-                'Tambah tugas',
+                'Perawatan Kebun',
                 Icons.add_task,
                 const Color(0xFF386B51),
                 widget.userId == null
@@ -786,8 +920,6 @@ class _SawitQHomeState extends State<SawitQHome> {
           ..._activities.take(3).map(_activityTile)
         else
           _activityOverviewLink(),
-        const SizedBox(height: 12),
-        _weatherCard(),
         const SizedBox(height: 24),
       ],
     );
@@ -1561,51 +1693,6 @@ class _SawitQHomeState extends State<SawitQHome> {
     );
   }
 
-  Widget _weatherCard() {
-    return Container(
-      margin: const EdgeInsets.only(top: 9),
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: SawitQColors.orangeSoft,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: const Row(
-        children: [
-          Icon(
-            Icons.wb_cloudy_outlined,
-            color: SawitQColors.orangeDark,
-            size: 22,
-          ),
-          SizedBox(width: 11),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Info cuaca kebun',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12,
-                    color: SawitQColors.orangeDark,
-                  ),
-                ),
-                SizedBox(height: 3),
-                Text(
-                  'Cek kondisi sebelum menjadwalkan pekerjaan lapangan.',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: SawitQColors.orangeDark,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Icon(Icons.chevron_right, color: SawitQColors.orangeDark),
-        ],
-      ),
-    );
-  }
-
   Widget _buildBlocks() {
     final userId = widget.userId;
     if (userId != null) {
@@ -1791,7 +1878,7 @@ class _SawitQHomeState extends State<SawitQHome> {
           children: [
             Expanded(
               child: _quickAction(
-                'Catat panen',
+                'Panen TBS',
                 Icons.add_circle_outline,
                 const Color(0xFF174B35),
                 _showHarvestDialog,
@@ -1800,7 +1887,7 @@ class _SawitQHomeState extends State<SawitQHome> {
             const SizedBox(width: 12),
             Expanded(
               child: _quickAction(
-                'Tambah tugas',
+                'Perawatan Kebun',
                 Icons.add_task,
                 const Color(0xFF386B51),
                 _showTaskDialog,
@@ -2307,6 +2394,65 @@ class _SawitQHomeState extends State<SawitQHome> {
       ),
     );
   }
+}
+
+class _ProductionReportActions extends StatelessWidget {
+  const _ProductionReportActions({
+    required this.onPdf,
+    required this.onShare,
+    required this.onThermal,
+    required this.onPrinterSettings,
+  });
+
+  final VoidCallback onPdf;
+  final VoidCallback onShare;
+  final VoidCallback onThermal;
+  final VoidCallback onPrinterSettings;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: onPdf,
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                label: const Text('Cetak PDF'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: onShare,
+                icon: const Icon(Icons.share_outlined),
+                label: const Text('Bagikan PDF'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: onThermal,
+                icon: const Icon(Icons.receipt_long_outlined),
+                label: const Text('Cetak thermal'),
+              ),
+            ),
+            IconButton(
+              onPressed: onPrinterSettings,
+              tooltip: 'Pengaturan printer',
+              icon: const Icon(Icons.settings_outlined),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
 }
 
 class _DashboardPeriod {

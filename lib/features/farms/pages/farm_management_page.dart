@@ -2,8 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../theme/sawitq_theme.dart';
+import '../../farms/data/farm_document_repository.dart';
+import '../../organization_members/data/organization_member_repository.dart';
+import '../../organization_members/models/organization_member.dart';
+import '../../perawatan/data/farm_care_repository.dart';
+import '../../perawatan/models/farm_care_activity.dart';
 import '../../shared/utils/supabase_error_message.dart';
 import '../../shared/utils/number_format.dart';
+import '../../weather/widgets/bmkg_region_picker.dart';
 import '../data/farm_repository.dart';
 import '../models/palm_farm.dart';
 import 'farm_detail_page.dart';
@@ -12,16 +18,20 @@ class FarmManagementPage extends StatelessWidget {
   const FarmManagementPage({
     required this.ownerId,
     required this.roleLabel,
+    this.embedded = false,
+    this.allowMemberAssociation = false,
     super.key,
   });
 
   final String ownerId;
   final String roleLabel;
+  final bool embedded;
+  final bool allowMemberAssociation;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Kelola Kebun')),
+      appBar: embedded ? null : AppBar(title: const Text('Kelola Kebun')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -29,6 +39,7 @@ class FarmManagementPage extends StatelessWidget {
             child: FarmManagementContent(
               ownerId: ownerId,
               roleLabel: roleLabel,
+              allowMemberAssociation: allowMemberAssociation,
             ),
           ),
         ),
@@ -41,11 +52,13 @@ class FarmManagementContent extends StatefulWidget {
   const FarmManagementContent({
     required this.ownerId,
     required this.roleLabel,
+    this.allowMemberAssociation = false,
     super.key,
   });
 
   final String ownerId;
   final String roleLabel;
+  final bool allowMemberAssociation;
 
   @override
   State<FarmManagementContent> createState() => _FarmManagementContentState();
@@ -53,14 +66,24 @@ class FarmManagementContent extends StatefulWidget {
 
 class _FarmManagementContentState extends State<FarmManagementContent> {
   late final FarmRepository _repository;
+  late final FarmDocumentRepository _documentRepository;
+  late final FarmCareRepository _careRepository;
   List<PalmFarm> _farms = const [];
+  List<OrganizationMember> _members = const [];
+  Map<String, FarmCarePeriodSummary> _careSummaries = const {};
+  Set<String> _farmsWithDocuments = const {};
+  bool _careStatusUnavailable = false;
+  bool _documentStatusUnavailable = false;
   bool _isLoading = true;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    _repository = FarmRepository(Supabase.instance.client);
+    final client = Supabase.instance.client;
+    _repository = FarmRepository(client);
+    _documentRepository = FarmDocumentRepository(client);
+    _careRepository = FarmCareRepository(client);
     _refresh();
   }
 
@@ -71,26 +94,67 @@ class _FarmManagementContentState extends State<FarmManagementContent> {
     });
     try {
       final farms = await _repository.fetchForOwner(widget.ownerId);
+      var careSummaries = const <String, FarmCarePeriodSummary>{};
+      var farmsWithDocuments = const <String>{};
+      var careStatusUnavailable = false;
+      var documentStatusUnavailable = false;
+      final farmIds = farms.map((farm) => farm.id).toList();
+      if (farmIds.isNotEmpty) {
+        final careFuture = _careRepository.fetchCompletionSummaryForFarms(
+          farmIds: farmIds,
+          referenceDate: DateTime.now(),
+        );
+        final documentsFuture = _documentRepository.fetchFarmIdsWithDocuments(
+          farmIds,
+        );
+        try {
+          careSummaries = await careFuture;
+        } catch (error) {
+          careStatusUnavailable = true;
+          debugPrint('SawitQ farm care status failed: $error');
+        }
+        try {
+          farmsWithDocuments = await documentsFuture;
+        } catch (error) {
+          documentStatusUnavailable = true;
+          debugPrint('SawitQ farm document status failed: $error');
+        }
+      }
+      var members = _members;
+      if (widget.allowMemberAssociation) {
+        try {
+          members = await OrganizationMemberRepository(
+            Supabase.instance.client,
+          ).fetchForOrganization(widget.ownerId);
+        } catch (error) {
+          debugPrint('SawitQ member list for farm form failed: $error');
+        }
+      }
       if (!mounted) return;
       setState(() {
         _farms = farms;
+        _members = members;
+        _careSummaries = careSummaries;
+        _farmsWithDocuments = farmsWithDocuments;
+        _careStatusUnavailable = careStatusUnavailable;
+        _documentStatusUnavailable = documentStatusUnavailable;
         _isLoading = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Data kebun belum dapat dimuat. Pastikan migration kebun sudah diterapkan dan koneksi tersedia.';
+        _errorMessage =
+            'Data kebun belum dapat dimuat. Pastikan migration kebun sudah diterapkan dan koneksi tersedia.';
       });
     }
   }
 
   Future<void> _addFarm() async {
-    final draft = await showModalBottomSheet<_FarmDraft>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => const _FarmFormSheet(),
+    final draft = await showFarmCreationSheet(
+      context,
+      members: _members,
+      allowMemberAssociation: widget.allowMemberAssociation,
     );
     if (draft == null || !mounted) return;
 
@@ -99,6 +163,9 @@ class _FarmManagementContentState extends State<FarmManagementContent> {
         name: draft.name,
         areaHectares: draft.areaHectares,
         address: draft.address,
+        bmkgAdm4Code: draft.bmkgAdm4Code,
+        bmkgLocationLabel: draft.bmkgLocationLabel,
+        memberId: draft.memberId,
         soilType: draft.soilType,
         plantingYear: draft.plantingYear,
         normalCount: draft.normalCount,
@@ -166,6 +233,8 @@ class _FarmManagementContentState extends State<FarmManagementContent> {
         name: draft.name,
         areaHectares: draft.area,
         address: draft.address,
+        bmkgAdm4Code: draft.bmkgAdm4Code,
+        bmkgLocationLabel: draft.bmkgLocationLabel,
         soilType: draft.soilType,
         plantingYear: draft.plantingYear,
         normalCount: draft.normalCount,
@@ -186,6 +255,44 @@ class _FarmManagementContentState extends State<FarmManagementContent> {
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => FarmDetailPage(farm: farm)));
     if (mounted) await _refresh();
+  }
+
+  Future<void> _showCareDetails(
+    PalmFarm farm, {
+    required bool currentMonth,
+  }) async {
+    try {
+      final activities = await _careRepository.fetchForFarm(farm.id);
+      final now = DateTime.now();
+      final completedActivities =
+          activities.where((activity) {
+            if (activity.status != 'selesai' || activity.completedAt == null) {
+              return false;
+            }
+            final completedAt = activity.completedAt!;
+            return completedAt.year == now.year &&
+                (!currentMonth || completedAt.month == now.month);
+          }).toList()..sort((a, b) {
+            final aDate = a.completedAt ?? a.date;
+            final bDate = b.completedAt ?? b.date;
+            return bDate.compareTo(aDate);
+          });
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => _FarmCareDetailsDialog(
+          farmName: farm.name,
+          periodLabel: currentMonth ? 'bulan ini' : 'tahun ini',
+          activities: completedActivities,
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          'Detail perawatan belum dapat dimuat: ${userFacingSupabaseError(error)}',
+        );
+      }
+    }
   }
 
   void _showMessage(String message) {
@@ -278,6 +385,18 @@ class _FarmManagementContentState extends State<FarmManagementContent> {
               (farm) => _FarmCard(
                 farm: farm,
                 onOpen: () => _openFarm(farm),
+                onMonthlyCareTap: () =>
+                    _showCareDetails(farm, currentMonth: true),
+                onYearlyCareTap: () =>
+                    _showCareDetails(farm, currentMonth: false),
+                careSummary: _careSummaries[farm.id],
+                careStatusUnavailable: _careStatusUnavailable,
+                hasDocuments: _farmsWithDocuments.contains(farm.id),
+                documentStatusUnavailable: _documentStatusUnavailable,
+                memberName: _members
+                    .where((member) => member.id == farm.memberId)
+                    .map((member) => member.name)
+                    .firstOrNull,
                 onEdit: () => _editFarm(farm),
                 onDelete: () => _deleteFarm(farm),
               ),
@@ -364,13 +483,27 @@ class _SummaryMetric extends StatelessWidget {
 class _FarmCard extends StatelessWidget {
   const _FarmCard({
     required this.farm,
+    required this.careSummary,
+    required this.careStatusUnavailable,
+    required this.hasDocuments,
+    required this.documentStatusUnavailable,
+    this.memberName,
     required this.onOpen,
+    required this.onMonthlyCareTap,
+    required this.onYearlyCareTap,
     required this.onEdit,
     required this.onDelete,
   });
 
   final PalmFarm farm;
+  final FarmCarePeriodSummary? careSummary;
+  final bool careStatusUnavailable;
+  final bool hasDocuments;
+  final bool documentStatusUnavailable;
+  final String? memberName;
   final VoidCallback onOpen;
+  final VoidCallback onMonthlyCareTap;
+  final VoidCallback onYearlyCareTap;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -468,6 +601,27 @@ class _FarmCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (memberName != null) ...[
+                  const SizedBox(height: 7),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.person_outline_rounded,
+                        size: 16,
+                        color: SawitQColors.forest,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        'Anggota: $memberName',
+                        style: const TextStyle(
+                          color: SawitQColors.forest,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -510,6 +664,41 @@ class _FarmCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 7,
+                  runSpacing: 7,
+                  children: [
+                    _FarmStatusChip(
+                      icon: Icons.event_available_rounded,
+                      label: careStatusUnavailable
+                          ? 'Perawatan bulan ini: —'
+                          : 'Bulan ini: ${careSummary?.monthlyCount ?? 0} perawatan',
+                      unavailable: careStatusUnavailable,
+                      onTap: careStatusUnavailable ? null : onMonthlyCareTap,
+                    ),
+                    _FarmStatusChip(
+                      icon: Icons.calendar_month_rounded,
+                      label: careStatusUnavailable
+                          ? 'Perawatan tahun ini: —'
+                          : 'Tahun ini: ${careSummary?.yearlyCount ?? 0} perawatan',
+                      unavailable: careStatusUnavailable,
+                      onTap: careStatusUnavailable ? null : onYearlyCareTap,
+                    ),
+                    _FarmStatusChip(
+                      icon: hasDocuments
+                          ? Icons.folder_copy_rounded
+                          : Icons.folder_off_outlined,
+                      label: documentStatusUnavailable
+                          ? 'Status dokumen: —'
+                          : hasDocuments
+                          ? 'Ada dokumen'
+                          : 'Belum ada dokumen',
+                      unavailable: documentStatusUnavailable,
+                      highlighted: hasDocuments && !documentStatusUnavailable,
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -517,6 +706,499 @@ class _FarmCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _FarmStatusChip extends StatelessWidget {
+  const _FarmStatusChip({
+    required this.icon,
+    required this.label,
+    this.unavailable = false,
+    this.highlighted = false,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool unavailable;
+  final bool highlighted;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = unavailable
+        ? SawitQColors.mutedText
+        : highlighted
+        ? SawitQColors.forest
+        : SawitQColors.text;
+    final background = unavailable
+        ? SawitQColors.border.withValues(alpha: .45)
+        : highlighted
+        ? SawitQColors.paleGreen
+        : const Color(0xFFF1F4F1);
+    return Material(
+      color: background,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: foreground),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  color: foreground,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (onTap != null) ...[
+                const SizedBox(width: 3),
+                Icon(Icons.open_in_new_rounded, size: 11, color: foreground),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FarmCareDetailsDialog extends StatelessWidget {
+  const _FarmCareDetailsDialog({
+    required this.farmName,
+    required this.periodLabel,
+    required this.activities,
+  });
+
+  final String farmName;
+  final String periodLabel;
+  final List<FarmCareActivity> activities;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 520,
+          maxHeight: size.height * 0.82,
+        ),
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: SawitQColors.surface,
+            borderRadius: BorderRadius.circular(26),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x260E3B2C),
+                blurRadius: 32,
+                offset: Offset(0, 14),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(20, 18, 14, 18),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFFEAF4EC), Color(0xFFF4F8F3)],
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Icon(
+                        Icons.spa_rounded,
+                        color: SawitQColors.forest,
+                        size: 23,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Riwayat perawatan',
+                            style: TextStyle(
+                              color: SawitQColors.forest.withValues(alpha: .72),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: .3,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Perawatan $periodLabel',
+                            style: const TextStyle(
+                              color: SawitQColors.text,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Tutup',
+                      onPressed: () => Navigator.pop(context),
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.white.withValues(alpha: .75),
+                        foregroundColor: SawitQColors.forest,
+                      ),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.landscape_rounded,
+                      color: SawitQColors.leaf,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        farmName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: SawitQColors.text,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: SawitQColors.paleGreen,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        '${activities.length} kegiatan',
+                        style: const TextStyle(
+                          color: SawitQColors.forest,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                fit: FlexFit.loose,
+                child: activities.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 18, 24, 28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 58,
+                              height: 58,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFF1F4F1),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.event_busy_rounded,
+                                color: SawitQColors.mutedText,
+                                size: 26,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'Belum ada perawatan selesai',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: SawitQColors.text,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              'Aktivitas yang sudah diselesaikan akan tampil di sini.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.4,
+                                color: SawitQColors.mutedText.withValues(
+                                  alpha: .9,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        itemCount: activities.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) =>
+                            _CareDetailCard(activity: activities[index]),
+                      ),
+              ),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+                decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: SawitQColors.border)),
+                ),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: const Text('Selesai'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: SawitQColors.forest,
+                      textStyle: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CareDetailCard extends StatelessWidget {
+  const _CareDetailCard({required this.activity});
+
+  final FarmCareActivity activity;
+
+  @override
+  Widget build(BuildContext context) {
+    final date = activity.completedAt ?? activity.date;
+    final quantity = activity.actualQuantity ?? activity.quantity;
+    final cost = activity.actualCost ?? activity.cost;
+    final notes = activity.completionNotes ?? activity.notes;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: SawitQColors.border.withValues(alpha: .8)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x090E3B2C),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: SawitQColors.paleGreen,
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(
+                  _iconFor(activity.type),
+                  color: SawitQColors.forest,
+                  size: 19,
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      activity.customActivityName ?? activity.type.label,
+                      style: const TextStyle(
+                        color: SawitQColors.text,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}',
+                      style: const TextStyle(
+                        color: SawitQColors.mutedText,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF5ED),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.check_circle_rounded,
+                      size: 12,
+                      color: SawitQColors.forest,
+                    ),
+                    SizedBox(width: 4),
+                    Text(
+                      'Selesai',
+                      style: TextStyle(
+                        color: SawitQColors.forest,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if ((activity.productName ?? '').isNotEmpty) ...[
+            const SizedBox(height: 11),
+            _CareDetailLine(
+              icon: Icons.inventory_2_outlined,
+              label: 'Produk',
+              value: activity.productName!,
+            ),
+          ],
+          if (quantity != null) ...[
+            const SizedBox(height: 7),
+            _CareDetailLine(
+              icon: Icons.scale_outlined,
+              label: 'Jumlah',
+              value:
+                  '${formatThousands(quantity, decimals: quantity % 1 == 0 ? 0 : 1)} ${activity.unit ?? ''}'
+                      .trim(),
+            ),
+          ],
+          if (activity.dosePerPalm != null) ...[
+            const SizedBox(height: 7),
+            _CareDetailLine(
+              icon: Icons.grass_rounded,
+              label: 'Dosis',
+              value:
+                  '${formatThousands(activity.dosePerPalm!, decimals: 3)} ${activity.unit ?? ''}/pokok',
+            ),
+          ],
+          if (cost > 0) ...[
+            const SizedBox(height: 7),
+            _CareDetailLine(
+              icon: Icons.payments_outlined,
+              label: 'Biaya',
+              value: 'Rp ${formatThousands(cost)}',
+            ),
+          ],
+          if ((notes ?? '').isNotEmpty) ...[
+            const SizedBox(height: 11),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F7F4),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                notes!,
+                style: const TextStyle(
+                  color: SawitQColors.mutedText,
+                  fontSize: 11,
+                  height: 1.45,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  IconData _iconFor(FarmCareType type) => switch (type) {
+    FarmCareType.pemupukan => Icons.grass_rounded,
+    FarmCareType.penyemprotan => Icons.water_drop_outlined,
+    FarmCareType.kastrasi => Icons.content_cut_rounded,
+    FarmCareType.sanitasi => Icons.cleaning_services_outlined,
+    FarmCareType.pruning => Icons.park_outlined,
+    FarmCareType.lainnya => Icons.build_outlined,
+  };
+}
+
+class _CareDetailLine extends StatelessWidget {
+  const _CareDetailLine({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(icon, size: 15, color: SawitQColors.leaf),
+      const SizedBox(width: 7),
+      SizedBox(
+        width: 52,
+        child: Text(
+          label,
+          style: const TextStyle(
+            color: SawitQColors.mutedText,
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      Expanded(
+        child: Text(
+          value,
+          style: const TextStyle(
+            color: SawitQColors.text,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 class _FarmMeta extends StatelessWidget {
@@ -641,11 +1323,63 @@ class _FarmLoadError extends StatelessWidget {
   );
 }
 
-class _FarmDraft {
-  const _FarmDraft({
+class _BmkgLocationSelector extends StatelessWidget {
+  const _BmkgLocationSelector({
+    required this.locationLabel,
+    required this.onTap,
+  });
+
+  final String? locationLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      OutlinedButton.icon(
+        onPressed: onTap,
+        icon: const Icon(Icons.cloud_outlined),
+        label: Text(
+          locationLabel == null ? 'Pilih lokasi BMKG' : 'Ubah lokasi BMKG',
+        ),
+        style: OutlinedButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+        ),
+      ),
+      if (locationLabel != null) ...[
+        const SizedBox(height: 7),
+        Text(
+          locationLabel!,
+          style: const TextStyle(
+            color: SawitQColors.forest,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ] else ...[
+        const SizedBox(height: 5),
+        const Text(
+          'Opsional — pilih provinsi, kabupaten/kota, kecamatan, lalu desa/kelurahan.',
+          style: TextStyle(
+            color: SawitQColors.mutedText,
+            fontSize: 10,
+            height: 1.4,
+          ),
+        ),
+      ],
+    ],
+  );
+}
+
+class FarmDraft {
+  const FarmDraft({
     required this.name,
     required this.areaHectares,
     required this.address,
+    required this.bmkgAdm4Code,
+    required this.bmkgLocationLabel,
+    required this.memberId,
     required this.soilType,
     required this.plantingYear,
     required this.normalCount,
@@ -657,6 +1391,9 @@ class _FarmDraft {
   final String name;
   final double areaHectares;
   final String address;
+  final String? bmkgAdm4Code;
+  final String? bmkgLocationLabel;
+  final String? memberId;
   final String soilType;
   final int plantingYear;
   final int normalCount;
@@ -665,8 +1402,32 @@ class _FarmDraft {
   final List<Map<String, int>> sisipanBatches;
 }
 
+Future<FarmDraft?> showFarmCreationSheet(
+  BuildContext context, {
+  required List<OrganizationMember> members,
+  required bool allowMemberAssociation,
+  String? initialMemberId,
+}) => showModalBottomSheet<FarmDraft>(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  builder: (_) => _FarmFormSheet(
+    members: members,
+    allowMemberAssociation: allowMemberAssociation,
+    initialMemberId: initialMemberId,
+  ),
+);
+
 class _FarmFormSheet extends StatefulWidget {
-  const _FarmFormSheet();
+  const _FarmFormSheet({
+    required this.members,
+    required this.allowMemberAssociation,
+    this.initialMemberId,
+  });
+
+  final List<OrganizationMember> members;
+  final bool allowMemberAssociation;
+  final String? initialMemberId;
 
   @override
   State<_FarmFormSheet> createState() => _FarmFormSheetState();
@@ -677,6 +1438,9 @@ class _FarmFormSheetState extends State<_FarmFormSheet> {
   final _nameController = TextEditingController();
   final _areaController = TextEditingController();
   final _addressController = TextEditingController();
+  String? _bmkgAdm4Code;
+  String? _bmkgLocationLabel;
+  String? _selectedMemberId;
   String _soilType = 'mineral';
   final _plantingYearController = TextEditingController(
     text: DateTime.now().year.toString(),
@@ -685,6 +1449,12 @@ class _FarmFormSheetState extends State<_FarmFormSheet> {
   final _abnormalController = TextEditingController(text: '0');
   final _maleController = TextEditingController(text: '0');
   final List<_SisipanBatchDraftControllers> _sisipanBatches = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedMemberId = widget.initialMemberId;
+  }
 
   @override
   void dispose() {
@@ -711,6 +1481,15 @@ class _FarmFormSheetState extends State<_FarmFormSheet> {
     });
   }
 
+  Future<void> _selectBmkgLocation() async {
+    final selection = await BmkgRegionPicker.show(context);
+    if (selection == null || !mounted) return;
+    setState(() {
+      _bmkgAdm4Code = selection.adm4Code;
+      _bmkgLocationLabel = selection.label;
+    });
+  }
+
   void _save() {
     if (!_formKey.currentState!.validate()) return;
     for (final batch in _sisipanBatches) {
@@ -718,10 +1497,13 @@ class _FarmFormSheetState extends State<_FarmFormSheet> {
     }
     Navigator.pop(
       context,
-      _FarmDraft(
+      FarmDraft(
         name: _nameController.text.trim(),
         areaHectares: parseGroupedNumber(_areaController.text)!,
         address: _addressController.text.trim(),
+        bmkgAdm4Code: _bmkgAdm4Code,
+        bmkgLocationLabel: _bmkgLocationLabel,
+        memberId: _selectedMemberId,
         soilType: _soilType,
         plantingYear: int.parse(_plantingYearController.text.trim()),
         normalCount: parseGroupedInt(_normalController.text)!,
@@ -893,6 +1675,68 @@ class _FarmFormSheetState extends State<_FarmFormSheet> {
                     prefixIcon: Icon(Icons.location_on_outlined),
                   ),
                   validator: _validateAddress,
+                ),
+                if (widget.allowMemberAssociation) ...[
+                  const SizedBox(height: 12),
+                  if (widget.initialMemberId != null)
+                    InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Anggota pemilik kebun',
+                        prefixIcon: Icon(Icons.groups_outlined),
+                      ),
+                      child: Text(
+                        widget.members
+                            .firstWhere(
+                              (member) => member.id == widget.initialMemberId,
+                            )
+                            .name,
+                      ),
+                    )
+                  else
+                    DropdownButtonFormField<String>(
+                      initialValue: _selectedMemberId ?? '',
+                      decoration: const InputDecoration(
+                        labelText: 'Pemilik anggota',
+                        prefixIcon: Icon(Icons.groups_outlined),
+                        helperText:
+                            'Pilih anggota terdaftar agar kebun tersinkron dengan datanya.',
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('Belum dikaitkan'),
+                        ),
+                        ...widget.members.map(
+                          (member) => DropdownMenuItem(
+                            value: member.id,
+                            child: Text(
+                              '${member.name} • ${member.farmNumber}',
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (value) => setState(
+                        () => _selectedMemberId = value == null || value.isEmpty
+                            ? null
+                            : value,
+                      ),
+                    ),
+                  if (widget.initialMemberId == null && widget.members.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6, left: 12),
+                      child: Text(
+                        'Belum ada anggota terdaftar. Tambahkan anggota terlebih dahulu atau simpan kebun tanpa tautan.',
+                        style: TextStyle(
+                          color: SawitQColors.mutedText,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 12),
+                _BmkgLocationSelector(
+                  locationLabel: _bmkgLocationLabel,
+                  onTap: _selectBmkgLocation,
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
@@ -1095,6 +1939,8 @@ class _FarmEditDraft {
     required this.name,
     required this.area,
     required this.address,
+    required this.bmkgAdm4Code,
+    required this.bmkgLocationLabel,
     required this.soilType,
     required this.plantingYear,
     required this.normalCount,
@@ -1105,6 +1951,8 @@ class _FarmEditDraft {
   final String name;
   final double area;
   final String address;
+  final String? bmkgAdm4Code;
+  final String? bmkgLocationLabel;
   final String soilType;
   final int plantingYear;
   final int normalCount;
@@ -1126,6 +1974,8 @@ class _FarmEditSheetState extends State<_FarmEditSheet> {
   late final TextEditingController _name;
   late final TextEditingController _area;
   late final TextEditingController _address;
+  String? _bmkgAdm4Code;
+  String? _bmkgLocationLabel;
   late String _soilType;
   late final TextEditingController _year;
   late final TextEditingController _normal;
@@ -1141,6 +1991,8 @@ class _FarmEditSheetState extends State<_FarmEditSheet> {
       text: formatThousands(farm.areaHectares, decimals: 2),
     );
     _address = TextEditingController(text: farm.address);
+    _bmkgAdm4Code = farm.bmkgAdm4Code;
+    _bmkgLocationLabel = farm.bmkgLocationLabel;
     _soilType = farm.soilType;
     _year = TextEditingController(text: farm.plantingYear?.toString() ?? '');
     _normal = TextEditingController(text: formatThousands(farm.normalCount));
@@ -1169,6 +2021,18 @@ class _FarmEditSheetState extends State<_FarmEditSheet> {
         : null;
   }
 
+  Future<void> _selectBmkgLocation() async {
+    final selection = await BmkgRegionPicker.show(
+      context,
+      initialAdm4Code: _bmkgAdm4Code,
+    );
+    if (selection == null || !mounted) return;
+    setState(() {
+      _bmkgAdm4Code = selection.adm4Code;
+      _bmkgLocationLabel = selection.label;
+    });
+  }
+
   void _save() {
     if (!_formKey.currentState!.validate()) return;
     Navigator.pop(
@@ -1177,6 +2041,8 @@ class _FarmEditSheetState extends State<_FarmEditSheet> {
         name: _name.text.trim(),
         area: parseGroupedNumber(_area.text)!,
         address: _address.text.trim(),
+        bmkgAdm4Code: _bmkgAdm4Code,
+        bmkgLocationLabel: _bmkgLocationLabel,
         soilType: _soilType,
         plantingYear: int.parse(_year.text.trim()),
         normalCount: parseGroupedInt(_normal.text)!,
@@ -1245,6 +2111,10 @@ class _FarmEditSheetState extends State<_FarmEditSheet> {
                 validator: (value) => value == null || value.trim().isEmpty
                     ? 'Alamat wajib diisi.'
                     : null,
+              ),
+              _BmkgLocationSelector(
+                locationLabel: _bmkgLocationLabel,
+                onTap: _selectBmkgLocation,
               ),
               DropdownButtonFormField<String>(
                 initialValue: _soilType,

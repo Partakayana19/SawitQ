@@ -475,7 +475,7 @@ class _EmptyPriceState extends StatelessWidget {
         ),
         const SizedBox(height: 5),
         Text(
-          canPost ? 'Publikasikan harga terbaru dari akun Anda.' : 'Harga akan muncul setelah Pabrik, Lapak, atau owner memublikasikannya.',
+            canPost ? 'Publikasikan harga terbaru dari akun Anda.' : 'Harga akan muncul setelah Pabrik, Lapak, atau owner memublikasikannya.',
           textAlign: TextAlign.center,
           style: const TextStyle(color: SawitQColors.mutedText),
         ),

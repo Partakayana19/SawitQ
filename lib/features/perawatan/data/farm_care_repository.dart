@@ -30,6 +30,39 @@ class FarmCareRepository {
         .toList();
   }
 
+  Future<Map<String, FarmCarePeriodSummary>> fetchCompletionSummaryForFarms({
+    required List<String> farmIds,
+    required DateTime referenceDate,
+  }) async {
+    if (farmIds.isEmpty) return const {};
+    final yearStart = DateTime(referenceDate.year);
+    final nextYearStart = DateTime(referenceDate.year + 1);
+    final rows = await _client
+        .from('farm_care_activities')
+        .select('farm_id, completed_at')
+        .inFilter('farm_id', farmIds)
+        .eq('status', 'selesai')
+        .gte('completed_at', _dateOnly(yearStart))
+        .lt('completed_at', _dateOnly(nextYearStart));
+
+    final summaries = <String, FarmCarePeriodSummary>{};
+    for (final row in rows) {
+      final farmId = row['farm_id'] as String;
+      final completedAt = DateTime.parse(row['completed_at'] as String);
+      final current = summaries[farmId] ?? const FarmCarePeriodSummary();
+      summaries[farmId] = FarmCarePeriodSummary(
+        monthlyCount:
+            current.monthlyCount +
+            (completedAt.year == referenceDate.year &&
+                    completedAt.month == referenceDate.month
+                ? 1
+                : 0),
+        yearlyCount: current.yearlyCount + 1,
+      );
+    }
+    return summaries;
+  }
+
   Future<void> create({
     required String farmId,
     required FarmCareType type,
@@ -137,4 +170,11 @@ class FarmCareRepository {
       '${date.year.toString().padLeft(4, '0')}-'
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
+}
+
+class FarmCarePeriodSummary {
+  const FarmCarePeriodSummary({this.monthlyCount = 0, this.yearlyCount = 0});
+
+  final int monthlyCount;
+  final int yearlyCount;
 }

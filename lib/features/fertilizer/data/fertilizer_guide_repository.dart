@@ -49,10 +49,19 @@ class FertilizerGuideRepository {
                   ageBands.indexWhere((band) => band.id == right.ageBandId),
                 );
             if (bandOrder != 0) return bandOrder;
-            return _fertilizerOrder(left.fertilizerCode)
-                .compareTo(_fertilizerOrder(right.fertilizerCode));
+            return _fertilizerOrder(
+              left.fertilizerCode,
+            ).compareTo(_fertilizerOrder(right.fertilizerCode));
           });
     return FertilizerGuideData(ageBands: ageBands, rates: rates);
+  }
+
+  Future<Map<String, FertilizerGuideData>> fetchAllGuides() async {
+    final results = await Future.wait([
+      fetchGuide('mineral'),
+      fetchGuide('peat'),
+    ]);
+    return {'mineral': results[0], 'peat': results[1]};
   }
 
   Future<List<Map<String, dynamic>>> fetchSisipanBatches(String farmId) async {

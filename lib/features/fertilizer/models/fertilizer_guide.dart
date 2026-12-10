@@ -1,3 +1,5 @@
+import '../../farms/models/palm_farm.dart';
+
 /// A reference age band and its printed annual total from the source guide.
 class FertilizerGuideAgeBand {
   const FertilizerGuideAgeBand({
@@ -124,6 +126,29 @@ class FertilizerDoseCalculation {
       groups.fold(0, (total, group) => total + group.calculatedAnnualTotalKg);
 }
 
+class FertilizerFarmDoseCalculation {
+  const FertilizerFarmDoseCalculation({
+    required this.dose,
+    required this.missingMainAgeCount,
+    required this.legacySisipanCount,
+    required this.abnormalPalmCount,
+    required this.malePalmCount,
+  });
+
+  final FertilizerDoseCalculation dose;
+  final int missingMainAgeCount;
+  final int legacySisipanCount;
+  final int abnormalPalmCount;
+  final int malePalmCount;
+
+  int get totalExcludedCount =>
+      dose.excludedPalmCount +
+      missingMainAgeCount +
+      legacySisipanCount +
+      abnormalPalmCount +
+      malePalmCount;
+}
+
 abstract final class FertilizerDoseCalculator {
   /// Assigns only age-3+ cohorts to inclusive age bands and multiplies each
   /// per-palm semester rate by the matching number of palms.
@@ -185,6 +210,52 @@ abstract final class FertilizerDoseCalculator {
       groups: groups,
       immaturePalmCount: immatureCount,
       unmatchedPalmCount: unmatchedCount,
+    );
+  }
+
+  /// Builds age cohorts from the farm's planted palms and sisipan batches,
+  /// then applies the same mineral/peat guide rates used by the guide page.
+  static FertilizerFarmDoseCalculation calculateForFarm({
+    required PalmFarm farm,
+    required Iterable<FarmSisipanBatch> sisipanBatches,
+    required int normalPalmCount,
+    required int? plantingYear,
+    required int calculationYear,
+    required List<FertilizerGuideAgeBand> ageBands,
+    required List<FertilizerGuideRate> rates,
+  }) {
+    final safeNormalPalmCount = normalPalmCount < 0 ? 0 : normalPalmCount;
+    final cohorts = <FertilizerPalmCohort>[];
+    final missingMainAgeCount = plantingYear == null ? safeNormalPalmCount : 0;
+    if (plantingYear != null) {
+      cohorts.add(
+        FertilizerPalmCohort(
+          ageYears: calculationYear - plantingYear,
+          count: safeNormalPalmCount,
+        ),
+      );
+    }
+
+    var batchCount = 0;
+    for (final batch in sisipanBatches) {
+      batchCount += batch.count;
+      cohorts.add(
+        FertilizerPalmCohort(
+          ageYears: calculationYear - batch.plantedYear,
+          count: batch.count,
+        ),
+      );
+    }
+
+    final legacySisipanCount = (farm.sisipanCount - batchCount)
+        .clamp(0, farm.sisipanCount)
+        .toInt();
+    return FertilizerFarmDoseCalculation(
+      dose: calculate(cohorts: cohorts, ageBands: ageBands, rates: rates),
+      missingMainAgeCount: missingMainAgeCount,
+      legacySisipanCount: legacySisipanCount,
+      abnormalPalmCount: farm.abnormalCount,
+      malePalmCount: farm.sawitJantanCount,
     );
   }
 }

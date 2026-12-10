@@ -8,6 +8,8 @@ import '../../perawatan/pages/farm_care_page.dart';
 import '../data/farm_repository.dart';
 import '../models/palm_farm.dart';
 import '../../fertilizer/pages/fertilizer_guide_page.dart';
+import 'farm_boundary_page.dart';
+import 'farm_documents_page.dart';
 import 'sisipan_planting_page.dart';
 
 class FarmDetailPage extends StatefulWidget {
@@ -32,8 +34,9 @@ class _FarmDetailPageState extends State<FarmDetailPage> {
   }
 
   Future<void> _open(Widget page) async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => page));
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => page));
     if (!mounted) return;
     try {
       final updated = await _repository.fetchById(_farm.id);
@@ -70,8 +73,9 @@ class _FarmDetailPageState extends State<FarmDetailPage> {
   }
 
   void _message(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -135,8 +139,10 @@ class _FarmDetailPageState extends State<FarmDetailPage> {
                       Row(
                         children: [
                           _HeaderMetric(
-                            '${_farm.areaHectares.toStringAsFixed(2)} ha',
-                            'Luas kebun',
+                            '${(_farm.measuredAreaHectares ?? _farm.areaHectares).toStringAsFixed(2)} ha',
+                            _farm.measuredAreaHectares == null
+                                ? 'Luas tercatat'
+                                : 'Luas terukur',
                           ),
                           const SizedBox(width: 24),
                           _HeaderMetric('${_farm.totalPalms}', 'Total pokok'),
@@ -188,6 +194,27 @@ class _FarmDetailPageState extends State<FarmDetailPage> {
                 ),
                 const SizedBox(height: 23),
                 const Text(
+                  'Data kebun',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 11),
+                _FarmFeatureTile(
+                  icon: Icons.map_outlined,
+                  title: 'Tandai lokasi & ukur luas',
+                  subtitle: _farm.measuredAreaHectares == null
+                      ? 'Tandai batas di peta atau ukur sambil berjalan dengan GPS'
+                      : 'Luas terukur ${_farm.measuredAreaHectares!.toStringAsFixed(3)} ha • ubah batas kebun',
+                  onTap: () => _open(FarmBoundaryPage(farm: _farm)),
+                ),
+                _FarmFeatureTile(
+                  icon: Icons.folder_copy_outlined,
+                  title: 'Dokumen kebun',
+                  subtitle:
+                      'Arsip privat surat tanah, kwitansi, dan dokumen pembelian',
+                  onTap: () => _open(FarmDocumentsPage(farm: _farm)),
+                ),
+                const SizedBox(height: 14),
+                const Text(
                   'Aktivitas kebun',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                 ),
@@ -202,7 +229,7 @@ class _FarmDetailPageState extends State<FarmDetailPage> {
                 ),
                 _FarmFeatureTile(
                   icon: Icons.grass,
-                  title: 'Perawatan',
+                  title: 'Perawatan Kebun',
                   subtitle: 'Pemupukan, penyemprotan, kastrasi, sanitasi',
                   onTap: () => _open(FarmCarePage(farm: _farm)),
                 ),

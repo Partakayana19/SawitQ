@@ -20,6 +20,8 @@ class MarketplaceProduct {
     required this.description,
     required this.unit,
     required this.price,
+    this.originalPrice,
+    this.imageUrl,
     required this.stock,
     required this.active,
     required this.createdAt,
@@ -32,6 +34,8 @@ class MarketplaceProduct {
   final String description;
   final String unit;
   final double price;
+  final double? originalPrice;
+  final String? imageUrl;
   final double stock;
   final bool active;
   final DateTime createdAt;
@@ -45,6 +49,12 @@ class MarketplaceProduct {
         description: map['description'] as String? ?? '',
         unit: map['unit'] as String,
         price: _asDouble(map['price']),
+        originalPrice: map['original_price'] == null
+            ? null
+            : _asDouble(map['original_price']),
+        imageUrl: (map['image_url'] as String?)?.trim().isEmpty == true
+            ? null
+            : map['image_url'] as String?,
         stock: _asDouble(map['stock']),
         active: map['active'] as bool? ?? true,
         createdAt: DateTime.parse(map['created_at'] as String),
@@ -65,6 +75,9 @@ class MarketplaceOrder {
     required this.createdAt,
     required this.productName,
     required this.productUnit,
+    this.buyerName,
+    this.buyerOrganizationName,
+    this.buyerPhone,
   });
 
   final String id;
@@ -79,6 +92,18 @@ class MarketplaceOrder {
   final DateTime createdAt;
   final String productName;
   final String productUnit;
+  final String? buyerName;
+  final String? buyerOrganizationName;
+  final String? buyerPhone;
+
+  String get buyerDisplayName =>
+      (buyerOrganizationName?.trim().isNotEmpty ?? false)
+      ? buyerOrganizationName!.trim()
+      : (buyerName?.trim().isNotEmpty ?? false)
+      ? buyerName!.trim()
+      : 'Pembeli';
+
+  String? get buyerWhatsAppDigits => normalizeWhatsAppPhone(buyerPhone);
 
   factory MarketplaceOrder.fromMap(Map<String, dynamic> map) {
     final product = map['product'] as Map<String, dynamic>? ?? const {};
@@ -95,6 +120,9 @@ class MarketplaceOrder {
       createdAt: DateTime.parse(map['created_at'] as String),
       productName: product['name'] as String? ?? 'Produk dihapus',
       productUnit: product['unit'] as String? ?? '',
+      buyerName: map['buyer_full_name'] as String?,
+      buyerOrganizationName: map['buyer_organization_name'] as String?,
+      buyerPhone: map['buyer_phone'] as String?,
     );
   }
 }
@@ -104,3 +132,15 @@ double _asDouble(Object? value) => switch (value) {
   String text => double.parse(text),
   _ => throw FormatException('Nilai angka marketplace tidak valid: $value'),
 };
+
+String? normalizeWhatsAppPhone(String? phone) {
+  var digits = (phone ?? '').replaceAll(RegExp(r'\D'), '');
+  if (digits.startsWith('00')) {
+    digits = digits.substring(2);
+  } else if (digits.startsWith('0')) {
+    digits = '62${digits.substring(1)}';
+  } else if (digits.startsWith('8')) {
+    digits = '62$digits';
+  }
+  return digits.length >= 9 && digits.length <= 15 ? digits : null;
+}

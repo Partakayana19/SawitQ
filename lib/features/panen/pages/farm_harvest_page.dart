@@ -126,16 +126,35 @@ class _FarmHarvestPageState extends State<FarmHarvestPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        icon: Container(
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFECE4),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: const Icon(
+            Icons.delete_outline_rounded,
+            color: SawitQColors.orangeDark,
+          ),
+        ),
         title: const Text('Hapus catatan panen?'),
-        content: const Text('Data yang dihapus tidak dapat dikembalikan.'),
+        content: Text(
+          '${record.method.label} · ${_formatPeriod(record.periodStartDate, record.periodEndDate)} akan dihapus permanen.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Batal'),
           ),
-          FilledButton(
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: SawitQColors.orangeDark,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Hapus'),
+            icon: const Icon(Icons.delete_forever_outlined),
+            label: const Text('Hapus catatan'),
           ),
         ],
       ),
@@ -171,6 +190,8 @@ class _FarmHarvestPageState extends State<FarmHarvestPage> {
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
                 children: [
                   _HarvestHeader(farm: widget.farm),
+                  const SizedBox(height: 17),
+                  _FarmBjrSummary(records: _records),
                   const SizedBox(height: 17),
                   SizedBox(
                     height: 50,
@@ -272,82 +293,200 @@ class _HarvestRecordCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final periodStartDate = record.periodStartDate;
-    final periodEndDate = record.periodEndDate;
-    final detail = <String>[
-      if (record.tphName?.isNotEmpty ?? false) 'TPH ${record.tphName}',
+    final metrics = <Widget>[
+      if (record.tphName?.isNotEmpty ?? false)
+        _HarvestMetricChip(
+          icon: Icons.place_outlined,
+          label: 'TPH',
+          value: record.tphName!,
+        ),
       if (record.weightKg != null)
-        '${formatThousands(record.weightKg!, decimals: record.weightKg! % 1 == 0 ? 0 : 1)} kg',
+        _HarvestMetricChip(
+          icon: Icons.scale_outlined,
+          label: 'Berat TBS',
+          value:
+              '${formatThousands(record.weightKg!, decimals: record.weightKg! % 1 == 0 ? 0 : 1)} kg',
+        ),
       if (record.bunchCount != null)
-        '${formatThousands(record.bunchCount!)} tandan',
+        _HarvestMetricChip(
+          icon: Icons.agriculture_outlined,
+          label: 'Tandan',
+          value: formatThousands(record.bunchCount!),
+        ),
+      if (record.averageBunchWeightKg != null)
+        _HarvestMetricChip(
+          icon: Icons.monitor_weight_outlined,
+          label: 'BJR',
+          value:
+              '${formatThousands(record.averageBunchWeightKg!, decimals: 2)} kg/tandan',
+        ),
       if (record.shareCount != null)
-        '${formatThousands(record.shareCount!)} bagian',
-    ].join(' • ');
+        _HarvestMetricChip(
+          icon: Icons.groups_outlined,
+          label: 'Bagian',
+          value: formatThousands(record.shareCount!),
+        ),
+    ];
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 11),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: SawitQColors.border),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const CircleAvatar(
-            backgroundColor: SawitQColors.orangeSoft,
-            child: Icon(Icons.scale_outlined, color: SawitQColors.orangeDark),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A174B35),
+            blurRadius: 18,
+            offset: Offset(0, 7),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  record.method.label,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFFF1E6), SawitQColors.orangeSoft],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                child: Icon(
+                  record.method == FarmHarvestMethod.timbangTph
+                      ? Icons.scale_rounded
+                      : Icons.agriculture_rounded,
+                  color: SawitQColors.orangeDark,
+                ),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    IconButton(
-                      tooltip: 'Edit panen',
-                      onPressed: onEdit,
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    Text(
+                      record.method.label,
+                      style: const TextStyle(
+                        color: SawitQColors.text,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                    IconButton(
-                      tooltip: 'Hapus panen',
-                      onPressed: onDelete,
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.delete_outline, size: 18),
+                    const SizedBox(height: 7),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: SawitQColors.paleGreen,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.date_range_rounded,
+                            size: 14,
+                            color: SawitQColors.forest,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            _formatPeriod(
+                              record.periodStartDate,
+                              record.periodEndDate,
+                            ),
+                            style: const TextStyle(
+                              color: SawitQColors.forest,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  _formatPeriod(periodStartDate, periodEndDate),
-                  style: const TextStyle(
+              ),
+            ],
+          ),
+          if (metrics.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Wrap(spacing: 8, runSpacing: 8, children: metrics),
+          ],
+          if ((record.notes ?? '').isNotEmpty) ...[
+            const SizedBox(height: 13),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF6F8F5),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.notes_rounded,
+                    size: 17,
                     color: SawitQColors.mutedText,
-                    fontSize: 11,
                   ),
-                ),
-                if (detail.isNotEmpty) ...[
-                  const SizedBox(height: 7),
-                  Text(detail, style: const TextStyle(fontSize: 12)),
-                ],
-                if ((record.notes ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 5),
-                  Text(
-                    record.notes!,
-                    style: const TextStyle(
-                      color: SawitQColors.mutedText,
-                      fontSize: 11,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      record.notes!,
+                      style: const TextStyle(
+                        color: SawitQColors.mutedText,
+                        fontSize: 12,
+                        height: 1.4,
+                      ),
                     ),
                   ),
                 ],
-              ],
+              ),
             ),
+          ],
+          const SizedBox(height: 15),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_rounded, size: 17),
+                  label: const Text('Edit'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: SawitQColors.forest,
+                    side: const BorderSide(color: SawitQColors.border),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onDelete,
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: const Text('Hapus'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: SawitQColors.orangeDark,
+                    side: const BorderSide(color: Color(0xFFF1D6C9)),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -384,6 +523,97 @@ class _HarvestError extends StatelessWidget {
       TextButton(onPressed: onRetry, child: const Text('Coba lagi')),
     ],
   );
+}
+
+class _FarmBjrSummary extends StatelessWidget {
+  const _FarmBjrSummary({required this.records});
+
+  final List<FarmHarvestRecord> records;
+
+  @override
+  Widget build(BuildContext context) {
+    final weighingRecords = records
+        .where((record) => record.method == FarmHarvestMethod.timbangTph)
+        .toList();
+    final completeRecords = weighingRecords
+        .where((record) => record.averageBunchWeightKg != null)
+        .toList();
+    final totalBunches = completeRecords.fold<int>(
+      0,
+      (total, record) => total + record.bunchCount!,
+    );
+    final totalWeightKg = completeRecords.fold<double>(
+      0,
+      (total, record) => total + record.weightKg!,
+    );
+    final averageBunchWeightKg = totalBunches == 0
+        ? null
+        : totalWeightKg / totalBunches;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: SawitQColors.border),
+      ),
+      child: Row(
+        children: [
+          const CircleAvatar(
+            backgroundColor: SawitQColors.paleGreen,
+            child: Icon(
+              Icons.monitor_weight_outlined,
+              color: SawitQColors.forest,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'BJR rata-rata kebun',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  averageBunchWeightKg == null
+                      ? 'Isi berat dan jumlah tandan pada timbang TPH.'
+                      : '${formatThousands(totalWeightKg, decimals: 1)} kg / ${formatThousands(totalBunches)} tandan',
+                  style: const TextStyle(
+                    color: SawitQColors.mutedText,
+                    fontSize: 11,
+                  ),
+                ),
+                if (weighingRecords.length > completeRecords.length) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    '${completeRecords.length} dari ${weighingRecords.length} catatan timbang lengkap',
+                    style: const TextStyle(
+                      color: SawitQColors.orangeDark,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            averageBunchWeightKg == null
+                ? '--'
+                : '${formatThousands(averageBunchWeightKg, decimals: 2)} kg',
+            textAlign: TextAlign.end,
+            style: const TextStyle(
+              color: SawitQColors.forest,
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _HarvestDraft {
@@ -496,11 +726,7 @@ class _HarvestFormSheetState extends State<_HarvestFormSheet> {
 
   String? _validateOptionalInt(String? value) {
     if (value == null || value.trim().isEmpty) return null;
-    final number = parseGroupedInt(value);
-    if (number == null || number <= 0 || number > 2147483647) {
-      return 'Jumlah harus di atas 0 dan tidak melebihi batas.';
-    }
-    return null;
+    return _requiredPositiveInt(value);
   }
 
   Future<void> _pickPeriod() async {
@@ -536,7 +762,8 @@ class _HarvestFormSheetState extends State<_HarvestFormSheet> {
             ? parseGroupedNumber(_weightController.text)!
             : null,
         bunchCount:
-            _method == FarmHarvestMethod.bagiRata ||
+            _method == FarmHarvestMethod.timbangTph ||
+                _method == FarmHarvestMethod.bagiRata ||
                 _method == FarmHarvestMethod.bagiTandan
             ? parseGroupedInt(_bunchController.text)!
             : _optionalInt(_bunchController.text),
@@ -577,7 +804,10 @@ class _HarvestFormSheetState extends State<_HarvestFormSheet> {
                   widget.initial == null
                       ? 'Catat periode panen'
                       : 'Edit periode panen',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
                 const SizedBox(height: 14),
                 DropdownButtonFormField<FarmHarvestMethod>(
@@ -632,6 +862,18 @@ class _HarvestFormSheetState extends State<_HarvestFormSheet> {
                       prefixIcon: Icon(Icons.scale_outlined),
                     ),
                     validator: _requiredPositiveDouble,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _bunchController,
+                    inputFormatters: const [ThousandsInputFormatter()],
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Jumlah tandan',
+                      suffixText: 'tandan',
+                      prefixIcon: Icon(Icons.agriculture_outlined),
+                    ),
+                    validator: _requiredPositiveInt,
                   ),
                 ] else ...[
                   TextFormField(
@@ -695,4 +937,41 @@ class _HarvestFormSheetState extends State<_HarvestFormSheet> {
       ),
     );
   }
+}
+
+class _HarvestMetricChip extends StatelessWidget {
+  const _HarvestMetricChip({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    decoration: BoxDecoration(
+      color: const Color(0xFFF7F9F6),
+      borderRadius: BorderRadius.circular(13),
+      border: Border.all(color: const Color(0xFFE9EEE9)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: SawitQColors.forest),
+        const SizedBox(width: 6),
+        Text(
+          '$label · $value',
+          style: const TextStyle(
+            color: SawitQColors.text,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  );
 }
